@@ -1,0 +1,95 @@
+# Testify production — single small VM (Azure for Students B2als v2 /
+# B2s, 2 vCPU / 4 GiB), portable to any VPS with Docker.
+#
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+#
+# Only Caddy publishes ports. Frontend and backend are reachable only
+# on the internal compose network; the browser talks to the Next.js
+# origin and /api/* is rewritten server-side to the backend, so the
+# backend (and the internal Broken Store demo, which is not part of
+# this stack at all) is never exposed publicly.
+# Neon Postgres and Brevo stay external services.
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      # DuckDNS subdomain at first, e.g. testify-beta.duckdns.org.
+      # Caddy gets/renews the Let's Encrypt certificate itself.
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env.production}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend:
+        condition: service_healthy
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # Baked into the Next.js rewrite at build time; internal only.
+        API_URL: http://backend:8000
+    restart: unless-stopped
+    expose:
+      - "3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    mem_limit: 768m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    # All secrets/config come from .env.production on the server.
+    # Never commit that file; .env.production.example is the template.
+    env_file:
+      - .env.production
+    environment:
+      ENVIRONMENT: production
+      # Storage lives on the named volume below, not in the image.
+      STORAGE_DIR: /data/storage
+      SCAN_STORAGE_DIR: /data/storage/scans
+      EMAIL_OUTBOX_DIR: /data/storage/outbox
+      # Beta on 4 GiB: one scan at a time, globally and per user.
+      MAX_CONCURRENT_SCANS_GLOBAL: "1"
+      MAX_CONCURRENT_SCANS_PER_USER: "1"
+      # The Broken Store demo is internal-only and does not exist in
+      # this stack; local targets stay refused in production (the
+      # config validator enforces this too).
+      ALLOW_LOCAL_TARGETS: "false"
+    expose:
+      - "8000"
+    volumes:
+      - testify_storage:/data/storage
+      # fastembed model cache, so recreating the container does not
+      # re-download the embedding model.
+      - testify_cache:/home/testify/.cache
+    # Chromium needs shared memory; the Docker default 64 MB makes
+    # renderers crash on heavy pages.
+    shm_size: 1gb
+    mem_limit: 2560m
+    cpus: 1.75
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  caddy_data:
+  caddy_config:
+  testify_storage:
+  testify_cache:

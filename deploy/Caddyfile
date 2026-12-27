@@ -1,0 +1,33 @@
+# Testify production reverse proxy.
+# DOMAIN comes from .env.production (DuckDNS subdomain at first).
+# Caddy terminates TLS with an automatic Let's Encrypt certificate
+# and proxies everything to the Next.js frontend; /api/* reaches the
+# backend through the frontend's own server-side rewrite, so the
+# backend has no public route at all.
+{
+	# Uncomment and set a real inbox before inviting beta users so
+	# certificate expiry notices reach a human:
+	# email you@example.com
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Scan creation and doc uploads are small JSON; 2 MB is generous
+	# and stops body-size abuse at the edge.
+	request_body {
+		max_size 2MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# Next.js serves its own assets; no server banner needed.
+		-Server
+	}
+
+	reverse_proxy frontend:3000
+}

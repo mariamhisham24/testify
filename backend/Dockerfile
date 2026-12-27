@@ -17,6 +17,10 @@ WORKDIR /app/backend
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt \
     && playwright install --with-deps chromium \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends fonts-dejavu-core fonts-noto-core \
+    && test -r /usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf \
+    && test -r /usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf \
     && rm -rf /var/lib/apt/lists/*
 
 COPY app ./app

@@ -63,3 +63,9 @@ PRODUCT_PLAN.md
 PROGRESS.md
 frontend/FRONTEND.md
 frontend/AGENTS.md
+
+.neon
+/round*.zip
+/proof_summary.json
+/sample-report-pages/
+/set_*_key.py
