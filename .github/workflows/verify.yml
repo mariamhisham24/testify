@@ -1,0 +1,71 @@
+name: Verify Testify
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+        env:
+          API_URL: http://backend:8000
+      - run: test -s .next/standalone/server.js
+  backend:
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: ci_only
+          POSTGRES_DB: testify_test
+        ports:
+          - 5432/tcp
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 12
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: pip check
+      - name: Apply migrations to a disposable PostgreSQL instance
+        env:
+          ALEMBIC_DATABASE_URL: postgresql+psycopg://postgres:ci_only@localhost:${{ job.services.postgres.ports['5432'] }}/testify_test
+        run: alembic upgrade head
+      - run: playwright install --with-deps chromium
+      - run: sudo apt-get install -y fonts-noto-core fonts-dejavu-core
+      - run: python -m pytest tests -q -rs --junitxml=results.xml
+      - name: Require the Chromium integration test to run
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          cases = ET.parse("results.xml").findall(".//testcase[@name='test_runner_personas_detect_fixture_bugs']")
+          if not cases or any(c.find("skipped") is not None for c in cases):
+              raise SystemExit("Missing or skipped Chromium test")
+          PY
+  containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp .env.production.example .env.production
+      - run: DOMAIN=example.invalid docker compose --env-file .env.production -f docker-compose.prod.yml config --quiet
+      - run: docker build -t testify-api ./backend
+      - run: docker build --build-arg API_URL=http://backend:8000 -t testify-web ./frontend
+      - run: docker run --rm -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" -e DOMAIN=example.invalid caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
