@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Checkout — Testify Vulnerable Shop</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #f3f4f6; color: #111827; padding: 32px 16px; }
+    .container {
+      max-width: 560px; margin: 0 auto; background: #fff;
+      border: 1px solid #e5e7eb; border-radius: 12px; padding: 24px;
+    }
+    .btn {
+      padding: 10px 18px; border-radius: 6px; border: none; cursor: pointer;
+      font-weight: 600; font-size: 14px; background: #2563eb; color: #fff;
+    }
+    .summary { background: #f9fafb; padding: 14px; border-radius: 8px; margin: 16px 0; }
+    #order-log { margin-top: 16px; font-family: monospace; font-size: 13px; color: #065f46; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <a href="/">← Back to Store</a>
+    <h1>Checkout</h1>
+    <div id="checkout-summary" class="summary">Loading cart...</div>
+
+    <!-- Bug 1: Double-Submit Race Condition (never disabled during submit) -->
+    <button id="place-order-btn" class="btn" type="button">Place Order</button>
+
+    <div id="order-log"></div>
+  </div>
+
+  <script>
+    const summaryEl = document.getElementById("checkout-summary");
+    const logEl = document.getElementById("order-log");
+    const placeBtn = document.getElementById("place-order-btn");
+
+    function renderCart() {
+      const raw = localStorage.getItem("broken_store_cart");
+      if (!raw) {
+        // Bug 9: Corrupted state on back navigation after order cleared localStorage
+        summaryEl.innerHTML = `<span style="color:#dc2626">Cart state corrupted: undefined total ($NaN)</span>`;
+        return;
+      }
+      const cart = JSON.parse(raw);
+      summaryEl.textContent = `Items: ${cart.items.length} | Total: $${cart.total}`;
+    }
+
+    renderCart();
+
+    // Bug 9: Impatient Navigation State Bug
+    window.addEventListener("popstate", () => {
+      renderCart();
+    });
+
+    // Bug 1: Rapid clicks send duplicate POST /api/orders requests
+    placeBtn.addEventListener("click", async () => {
+      const raw = localStorage.getItem("broken_store_cart");
+      const cart = raw ? JSON.parse(raw) : { items: [], total: 0 };
+      const res = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(cart),
+      });
+      const data = await res.json();
+      logEl.innerHTML += `<div>Order Created: ${data.order.id} (Total Orders: ${data.totalOrders})</div>`;
+      localStorage.removeItem("broken_store_cart");
+      history.pushState({ ordered: true }, "", "/checkout?status=complete");
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,65 @@
+# Testify - root .gitignore
+# Secrets must never be committed. .env.local holds DATABASE_URL,
+# JWT_SECRET, GROQ_API_KEY and BREVO_API_KEY on the developer machine.
+.env
+.env.*
+!.env.example
+!.env.production.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+.vercel/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Runtime data: scan artifacts, screenshots, live-view frames,
+# captured email outbox, generated reports and result files
+backend/storage/
+storage/
+*.log
+sample-report*.pdf
+round_*.json
+round_*.log
+*_results.json
+e2e_results.log
+verify_*.log
+fixtures_results.json
+
+# Local databases and caches
+*.db
+*.sqlite3
+.cache/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Internal working documents (kept out of the public repo)
+PRODUCT_PLAN.md
+PROGRESS.md
+frontend/FRONTEND.md
+frontend/AGENTS.md

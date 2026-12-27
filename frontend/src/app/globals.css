@@ -1,0 +1,326 @@
+@import "tailwindcss";
+
+/* Class-based dark variant (Tailwind v4): .dark on <html> opts in.
+   Light is the default theme; dark is the toggle. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+  Testify design tokens.
+  LIGHT (default, designed first): warm off-white ground, white
+  surfaces, near-black text. Bright lime #B9F637 is a FILL colour
+  (buttons, dots, large accents, always with dark ink on it);
+  lime as TEXT uses --accent-text #3F6212, which is ~7:1 on white.
+  Body text #16181D on #FAFAF8 ≈ 16:1, muted #4B5563 ≈ 7.4:1,
+  faint #646C7A ≈ 5.2:1. Severity text colours are the 600/700
+  steps so they stay >=4.5:1 on white and on their tinted chips.
+  DARK (toggle): rich green-tinted near-black, stepped surfaces,
+  lime glow. Contrast on bg/surface/raised: fg #F4F7F0
+  17.9/16.4/14.1, muted #B9C4B2 10.7/9.8/8.5, faint #9DAB97
+  8.0/7.4/6.3, accent-text #C8FF4D 16.5/15.1/13.0, fail #FF7A7A
+  7.7/7.0/6.1 — all >= 4.5:1.
+*/
+:root {
+  --bg: #fafaf8;
+  --surface: #ffffff;
+  --raised: #f2f3ef;
+  --border: #e2e5dc;
+  --border-strong: #c6ccbd;
+  --fg: #16181d;
+  --muted: #4b5563;
+  --faint: #646c7a;
+  --accent: #b9f637;
+  --accent-text: #3f6212;
+  --accent-ink: #1a2405;
+  --pass: #15803d;
+  --warn: #b45309;
+  --fail: #dc2626;
+  --info: #0369a1;
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #0a0f0a;
+  --surface: #131a13;
+  --raised: #1d281d;
+  --border: #2c3a2c;
+  --border-strong: #46583f;
+  --fg: #f4f7f0;
+  --muted: #b9c4b2;
+  --faint: #9dab97;
+  --accent: #b9f637;
+  --accent-text: #c8ff4d;
+  --accent-ink: #141a08;
+  --pass: #4ade80;
+  --warn: #fbbf24;
+  --fail: #ff7a7a;
+  --info: #38bdf8;
+  color-scheme: dark;
+}
+
+/*
+  Taste dials (reel-principles round, set deliberately):
+  layout variance MEDIUM (asymmetric hero, varied section rhythm),
+  motion intensity MEDIUM (scroll reveal + one pointer-reactive
+  hero instrument), visual density LOW (short copy, whitespace).
+  Radius scale is locked here so cards/inputs/buttons cannot drift:
+  sm 4 / md 6 / lg 8 / xl 12, full only for chips and dots.
+*/
+@theme inline {
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+  --color-accent-ink: var(--accent-ink);
+  --color-pass: var(--pass);
+  --color-warn: var(--warn);
+  --color-fail: var(--fail);
+  --color-info: var(--info);
+  --font-sans: var(--font-inter), var(--font-cairo), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Arabic UI leans on Cairo first; Latin technical terms keep Inter. */
+[dir="rtl"] body {
+  font-family: var(--font-cairo), var(--font-inter), system-ui, sans-serif;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* Visible keyboard focus everywhere — we sell clarity, we ship it. */
+:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 40px var(--raised) inset;
+  -webkit-text-fill-color: var(--fg);
+  caret-color: var(--fg);
+}
+
+/* Hairline blueprint grid for hero / cover surfaces. */
+.grid-backdrop {
+  background-image:
+    linear-gradient(to right, rgb(63 98 18 / 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(63 98 18 / 0.08) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, black 55%, transparent 100%);
+}
+.dark .grid-backdrop {
+  background-image:
+    linear-gradient(to right, rgb(185 246 55 / 0.09) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(185 246 55 / 0.09) 1px, transparent 1px);
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* One micro-label style everywhere (Linear-style discipline):
+   mono, 11px, wide tracking. Arabic must never be letter-spaced
+   (it breaks letter joining), so RTL resets tracking + casing. */
+.micro-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+[dir="rtl"] .micro-label {
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: var(--font-cairo), var(--font-sans);
+  font-size: 12px;
+}
+/* Tight display tracking is a Latin-only move; Arabic headings
+   keep natural joining. */
+[dir="rtl"] :is(h1, h2, h3, h4) {
+  letter-spacing: 0;
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.pulse-dot {
+  animation: pulse-dot 1.6s ease-in-out infinite;
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.rise {
+  animation: rise 0.45s ease-out both;
+}
+
+/* ---- Motion system (transform/opacity only, no layout shift) ---- */
+
+/* Scroll reveal: Reveal component adds .is-visible via
+   IntersectionObserver; --reveal-delay staggers siblings. */
+.reveal {
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity 0.6s ease-out var(--reveal-delay, 0ms),
+    transform 0.6s ease-out var(--reveal-delay, 0ms);
+  will-change: opacity, transform;
+}
+.reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Lime halo around score rings in dark mode. */
+.dark .score-ring {
+  filter: drop-shadow(0 0 7px rgb(185 246 55 / 0.35));
+}
+
+/* VERIFIED badge: gentle expanding ring, like a live stamp. */
+@keyframes badge-ring {
+  0% { box-shadow: 0 0 0 0 rgb(101 163 13 / 0.35); }
+  70% { box-shadow: 0 0 0 7px rgb(101 163 13 / 0); }
+  100% { box-shadow: 0 0 0 0 rgb(101 163 13 / 0); }
+}
+.badge-live {
+  animation: badge-ring 2.6s ease-out infinite;
+}
+@keyframes badge-ring-dark {
+  0% { box-shadow: 0 0 14px -2px rgb(185 246 55 / 0.55), 0 0 0 0 rgb(185 246 55 / 0.45); }
+  70% { box-shadow: 0 0 14px -2px rgb(185 246 55 / 0.55), 0 0 0 8px rgb(185 246 55 / 0); }
+  100% { box-shadow: 0 0 14px -2px rgb(185 246 55 / 0.55), 0 0 0 0 rgb(185 246 55 / 0); }
+}
+.dark .badge-live {
+  animation-name: badge-ring-dark;
+}
+
+/* Finding rows stagger in inside the hero report card. */
+@keyframes row-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.row-in {
+  animation: row-in 0.5s ease-out both;
+  animation-delay: var(--row-delay, 0ms);
+}
+
+/* Score bars grow from zero on mount. */
+@keyframes bar-grow {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.bar-grow {
+  transform-origin: left center;
+  animation: bar-grow 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+[dir="rtl"] .bar-grow {
+  transform-origin: right center;
+}
+
+/* Cards that lift on hover (persona cards, report items). */
+.hover-lift {
+  transition: transform 0.25s ease-out, border-color 0.25s ease-out,
+    box-shadow 0.25s ease-out;
+}
+.hover-lift:hover {
+  transform: translateY(-3px);
+  border-color: var(--border-strong);
+  box-shadow: 0 14px 34px -22px rgb(22 24 29 / 0.45);
+}
+.dark .hover-lift:hover {
+  border-color: rgb(185 246 55 / 0.35);
+  box-shadow: 0 14px 34px -18px rgb(0 0 0 / 0.85);
+}
+
+/* Skeleton shimmer for loading states. */
+@keyframes shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+.skeleton {
+  background-image: linear-gradient(
+    100deg,
+    var(--surface) 40%,
+    var(--raised) 50%,
+    var(--surface) 60%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+
+/* Scan progress: moving stripes so a long scan never looks frozen. */
+@keyframes progress-stripes {
+  from { background-position: 0 0; }
+  to { background-position: 28px 0; }
+}
+.progress-stripes {
+  background-image: linear-gradient(
+    45deg,
+    rgb(20 26 8 / 0.18) 25%,
+    transparent 25%,
+    transparent 50%,
+    rgb(20 26 8 / 0.18) 50%,
+    rgb(20 26 8 / 0.18) 75%,
+    transparent 75%
+  );
+  background-size: 28px 28px;
+  animation: progress-stripes 0.9s linear infinite;
+}
+
+/* Persona activity dots while a scan runs. */
+@keyframes persona-bounce {
+  0%, 100% { transform: translateY(0); opacity: 0.45; }
+  50% { transform: translateY(-4px); opacity: 1; }
+}
+.persona-dot {
+  animation: persona-bounce 1.2s ease-in-out infinite;
+  animation-delay: var(--dot-delay, 0ms);
+}
+
+/* Page content fade-in on navigation. */
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.page-in {
+  animation: page-in 0.4s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse-dot, .rise, .badge-live,
+  .row-in, .bar-grow, .skeleton, .progress-stripes, .persona-dot,
+  .page-in {
+    animation: none;
+  }
+  .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .hover-lift, .hover-lift:hover {
+    transform: none;
+    transition: none;
+  }
+}

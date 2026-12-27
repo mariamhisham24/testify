@@ -1,0 +1,10 @@
+node_modules/
+.next/
+out/
+.env
+.env.*
+*.log
+tsconfig.tsbuildinfo
+FRONTEND.md
+README.md
+AGENTS.md

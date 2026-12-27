@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Testify Vulnerable Shop — Benchmark Store</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #f3f4f6; color: #111827; }
+    header {
+      background: #111827; color: #fff; padding: 16px 24px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    }
+    .brand { font-weight: 700; font-size: 18px; }
+    .nav-actions { display: flex; gap: 10px; align-items: center; }
+    .btn {
+      padding: 9px 16px; border-radius: 6px; border: none; cursor: pointer;
+      font-weight: 600; font-size: 14px; text-decoration: none; display: inline-block;
+    }
+    .btn-primary { background: #2563eb; color: #fff; }
+    .btn-secondary { background: #374151; color: #fff; }
+    .btn-outline { background: #fff; color: #111827; border: 1px solid #d1d5db; }
+    main { max-width: 1080px; margin: 24px auto; padding: 0 16px; }
+    .hero {
+      background: #e5e7eb; padding: 28px; border-radius: 12px; margin-bottom: 24px;
+    }
+    /* Bug 6: Low Contrast Text (< 4.5:1) */
+    #low-contrast-copy { color: #c9cdd4; background: #e5e7eb; font-size: 14px; margin: 8px 0 16px; }
+    .cta-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    .search-bar { display: flex; gap: 8px; margin-bottom: 20px; }
+    .search-bar input { flex: 1; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .card {
+      background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 16px;
+    }
+    /* Bug 3: Arabic RTL Mobile Overflow (fixed width + nowrap in RTL) */
+    html[dir="rtl"] #rtl-overflow-card {
+      width: 480px;
+      white-space: nowrap;
+    }
+    .cart-panel {
+      margin-top: 24px; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 20px;
+    }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    input[type="number"], input[type="text"] {
+      padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px;
+    }
+    #search-status { font-size: 13px; color: #4b5563; margin-bottom: 12px; }
+    /* Bug 14: clipped promo text, no title/tooltip */
+    #promo-strip { width: 150px; overflow: hidden; white-space: nowrap;
+      background: #fef3c7; padding: 8px; border-radius: 6px; margin-top: 12px; }
+    footer { margin-top: 28px; padding: 16px; color: #4b5563; font-size: 14px; }
+    /* Bug 24: fixed 380px banner — fits the audited 390px mobile
+       width and desktop, scrolls sideways on a 360px small phone */
+    #device-promo-banner {
+      width: 380px; margin: 0; padding: 10px 16px;
+      background: #dbeafe; color: #1e3a8a; font-size: 14px; font-weight: 600;
+    }
+    /* Bug 25: rem-sized label in a fixed-height box with hidden
+       overflow — fits at 100% text size, cut off at 200% */
+    #price-list-link {
+      width: 280px; max-width: 100%; height: 44px; overflow: hidden;
+      font-size: 1rem; line-height: 1.25; padding: 10px 16px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">BrokenStore Demo</div>
+    <div class="nav-actions">
+      <button id="lang-toggle" class="btn btn-secondary" type="button">العربية (RTL)</button>
+      <!-- Bug 5: Redundant CTA #1 -->
+      <button id="signup-cta-1" class="btn btn-primary" type="button" onclick="alert('Sign Up Modal 1')">Sign Up</button>
+      <a href="/checkout" id="go-checkout" class="btn btn-outline">Checkout</a>
+    </div>
+  </header>
+  <!-- Bug 24: fixed-width banner breaks only at small-phone width -->
+  <div id="device-promo-banner">Weekend sale: extra savings on developer gear</div>
+
+  <main>
+    <section class="hero">
+      <h1 id="hero-title">Developer Gear Store</h1>
+      <!-- Bug 6: Low Contrast Text -->
+      <p id="low-contrast-copy">
+        Exclusive hardware deals for engineering teams with instant express delivery across all regions.
+      </p>
+      <div class="cta-row">
+        <!-- Bug 5: Redundant CTA #2 in same viewport -->
+        <button id="signup-cta-2" class="btn btn-primary" type="button" onclick="alert('Sign Up Modal 2')">Sign Up</button>
+        <!-- Bug 7: Vague Button Label -->
+        <button id="vague-cta-btn" class="btn btn-outline" type="button" onclick="document.getElementById('products-grid').scrollIntoView()">Click Here</button>
+        <!-- Bug 19: keyboard focus trap (Tab cannot leave) -->
+        <button id="focus-trap-btn" class="btn btn-outline" type="button">Member Perks</button>
+        <!-- Bug 25: label cut off only at 200% text size -->
+        <a id="price-list-link" class="btn btn-outline" href="#products-grid">See the full price list</a>
+      </div>
+      <!-- Bug 14: truncated text with no way to read it in full -->
+      <div id="promo-strip">Free express shipping on every order over fifty dollars this week only</div>
+      <!-- Bug 12: duplicate element ids -->
+      <span id="promo-badge">SALE</span> <span id="promo-badge">NEW</span>
+    </section>
+
+    <!-- Bug 8: Unhandled Slow Network State in Search -->
+    <section>
+      <div class="search-bar">
+        <input id="search-input" type="text" placeholder="Search products..." />
+        <button id="search-btn" class="btn btn-primary" type="button">Search</button>
+      </div>
+      <div id="search-status"></div>
+    </section>
+
+    <!-- Bug 18: reviews loader crashes on HTTP 500 -->
+    <section>
+      <button id="load-reviews-btn" class="btn btn-secondary" type="button">Load Reviews</button>
+      <div id="reviews-status"></div>
+    </section>
+
+    <section id="products-grid" class="grid">
+      <article class="card" id="rtl-overflow-card">
+        <h3 class="prod-title">Obsidian Mechanical Keyboard</h3>
+        <p class="prod-price">$120</p>
+        <!-- Bug 15: phone number without bidi isolation in RTL -->
+        <p id="support-phone">Support: +20 100 123 4567</p>
+        <button class="btn btn-primary add-to-cart" data-id="1" data-name="Obsidian Mechanical Keyboard" data-price="120" type="button">
+          Add to Cart
+        </button>
+      </article>
+      <article class="card">
+        <h3 class="prod-title">Precision Wireless Mouse</h3>
+        <p class="prod-price">$65</p>
+        <button class="btn btn-primary add-to-cart" data-id="2" data-name="Precision Wireless Mouse" data-price="65" type="button">
+          Add to Cart
+        </button>
+      </article>
+      <article class="card">
+        <h3 class="prod-title">4K USB-C Developer Monitor</h3>
+        <p class="prod-price">$450</p>
+        <button class="btn btn-primary add-to-cart" data-id="3" data-name="4K USB-C Developer Monitor" data-price="450" type="button">
+          Add to Cart
+        </button>
+      </article>
+    </section>
+
+    <section class="cart-panel">
+      <h2>Shopping Cart</h2>
+      <div class="row" style="margin-bottom: 12px;">
+        <span id="cart-item-label">Obsidian Mechanical Keyboard ($120)</span>
+        <div>
+          <label for="qty-input">Qty:</label>
+          <!-- Bug 2: Negative Quantity Validation Bug (no min, allows negative numbers) -->
+          <input id="qty-input" type="number" value="1" style="width: 80px;" />
+        </div>
+        <div>
+          <strong>Total: $<span id="cart-total">120</span></strong>
+        </div>
+      </div>
+
+      <div class="row">
+        <!-- Bug 20: form with no submit handler; Enter reloads -->
+        <form id="coupon-form" style="display:flex; gap:8px;">
+          <input id="coupon-input" name="coupon" type="text" placeholder="Coupon code" />
+          <!-- Bug 4: Dead Button (no event listener, does nothing) -->
+          <button id="apply-coupon-btn" class="btn btn-secondary" type="button">Apply Coupon</button>
+        </form>
+        <a href="/checkout" id="proceed-checkout-btn" class="btn btn-primary">Proceed to Checkout</a>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <!-- Bug 11: broken internal link (404) -->
+    <a href="/returns-policy">Returns Policy</a>
+  </footer>
+
+  <script>
+    const UNIT_PRICE = 120;
+    const qtyInput = document.getElementById("qty-input");
+    const cartTotalEl = document.getElementById("cart-total");
+
+    function syncCart() {
+      const qty = Number(qtyInput.value);
+      const total = qty * UNIT_PRICE; // Bug 2: Negative qty produces negative total!
+      cartTotalEl.textContent = String(total);
+      localStorage.setItem("broken_store_cart", JSON.stringify({
+        items: [{ id: 1, name: "Obsidian Mechanical Keyboard", price: UNIT_PRICE, qty }],
+        total
+      }));
+    }
+
+    qtyInput.addEventListener("input", syncCart);
+    syncCart();
+
+    // Language / RTL toggle (Bug 3 trigger)
+    const langBtn = document.getElementById("lang-toggle");
+    function setRtl(enabled) {
+      document.documentElement.dir = enabled ? "rtl" : "ltr";
+      document.documentElement.lang = enabled ? "ar" : "en";
+      if (enabled) {
+        document.getElementById("hero-title").textContent = "متجر معدات المطورين الاحترافية";
+        document.querySelector("#rtl-overflow-card .prod-title").textContent =
+          "لوحة مفاتيح ميكانيكية احترافية فائقة السرعة مع إضاءة خلفية مخصصة للمبرمجين";
+        langBtn.textContent = "English (LTR)";
+      } else {
+        document.getElementById("hero-title").textContent = "Developer Gear Store";
+        document.querySelector("#rtl-overflow-card .prod-title").textContent = "Obsidian Mechanical Keyboard";
+        langBtn.textContent = "العربية (RTL)";
+      }
+    }
+
+    if (new URLSearchParams(location.search).get("lang") === "ar") {
+      setRtl(true);
+    }
+    langBtn.addEventListener("click", () => {
+      setRtl(document.documentElement.dir !== "rtl");
+    });
+
+    // Bug 8: Unhandled Slow Network State (no try/catch, no timeout, freezes UI on failure)
+    document.getElementById("search-btn").addEventListener("click", async () => {
+      const q = document.getElementById("search-input").value;
+      const statusEl = document.getElementById("search-status");
+      statusEl.textContent = "Searching...";
+      const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+      const data = await res.json();
+      // Bug 16: query reflected through innerHTML (markup injection)
+      statusEl.innerHTML = `Found ${data.results.length} item(s) for "${q}"`;
+    });
+    // Bug 19: Tab keydown is swallowed; focus never leaves
+    document.getElementById("focus-trap-btn").addEventListener("keydown", (e) => {
+      if (e.key === "Tab") e.preventDefault();
+    });
+    document.getElementById("focus-trap-btn").addEventListener("click", (e) => {
+      e.currentTarget.textContent = "Perks: free returns";
+    });
+
+    // Bug 18: abort is handled, HTTP 500 throws uncaught and the
+    // loading text never clears
+    document.getElementById("load-reviews-btn").addEventListener("click", async () => {
+      const status = document.getElementById("reviews-status");
+      status.textContent = "Loading reviews...";
+      try {
+        const res = await fetch("/api/reviews");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error.message);
+        status.textContent = `Loaded ${data.reviews.length} review(s)`;
+      } catch (err) {
+        if (err instanceof TypeError) {
+          status.textContent = "Could not load reviews. Try again.";
+          return;
+        }
+        throw err;
+      }
+    });
+  </script>
+<script src="/public-config.js"></script>
+</body>
+</html>

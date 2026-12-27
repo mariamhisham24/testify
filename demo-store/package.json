@@ -1,0 +1,12 @@
+{
+  "name": "testify-broken-store",
+  "version": "1.0.0",
+  "description": "Testify Vulnerable Shop — 25-bug ground-truth evaluation benchmark",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.1"
+  }
+}
