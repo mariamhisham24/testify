@@ -137,6 +137,7 @@ class ConsoleRecord:
         return {"level": self.level, "text": self.text[:500]}
 
 
+_TRACKER_HOST_MARKERS = ("google-analytics.com","googletagmanager.com","doubleclick.net","facebook.net","hotjar.com","clarity.ms","segment.io","mixpanel.com","fullstory.com","sentry.io")
 EVIDENCE_MAX_WIDTH = 1100
 EVIDENCE_MAX_BYTES = 350_000
 
@@ -436,6 +437,8 @@ class BrowserRunner:
         # every asset (cost), but a *new* host always is. The cache
         # dies with the runner, so rebinding across scans re-checks.
         self._host_cache: dict[tuple[str, str, int], ValidatedTarget | str] = {}
+        self._counted_static: set[str] = set()
+        self._total_network = 0
 
     async def __aenter__(self) -> "BrowserRunner":
         await self.start()
@@ -618,12 +621,15 @@ class BrowserRunner:
     async def _handle_route(self, handle: PageHandle, route: Any) -> None:
         request = route.request
         url = request.url
-        if not self._spend_request_budget():
-            handle._record_request(RequestRecord(
-                method=request.method, url=sanitize_url(url),
-                resource_type=request.resource_type, blocked=True,
-                block_reason="per-scan request budget exceeded",
-            ))
+        scheme = urlsplit(url).scheme.lower()
+        # data:/blob:/about: never touch the network: do not count.
+        if scheme in _SAFE_SCHEMES_NO_NETWORK:
+            await route.continue_()
+            return
+        host = (urlsplit(url).hostname or "").lower()
+        # Analytics/trackers are noise for QA and repeat on every
+        # persona reload: block them, never count them.
+        if any(m in host for m in _TRACKER_HOST_MARKERS):
             await route.abort("blockedbyclient")
             return
         allowed, reason = await self._validate_request_url(url)
@@ -639,6 +645,29 @@ class BrowserRunner:
             ))
             await route.abort("blockedbyclient")
             return
+        # Count only requests that will actually hit the network.
+        # Blocked/fault-injected requests above/below cost the target
+        # nothing. Repeated static GETs (same JS/CSS/image/font on
+        # every persona's fresh context) count once per scan; a hard
+        # total ceiling still stops runaway pages hammering a target.
+        self._total_network += 1
+        if self._total_network > self.budget.limit * 3:
+            self.budget.exceeded = True
+            await route.abort("blockedbyclient")
+            return
+        static_key = url if (request.method.upper() == "GET" and request.resource_type in ("script","stylesheet","image","font","media")) else None
+        if static_key is None or static_key not in self._counted_static:
+            if static_key:
+                self._counted_static.add(static_key)
+            if not handle.fault_matches(request.resource_type):
+                if not self._spend_request_budget():
+                    handle._record_request(RequestRecord(
+                        method=request.method, url=sanitize_url(url),
+                        resource_type=request.resource_type, blocked=True,
+                        block_reason="per-scan request budget exceeded",
+                    ))
+                    await route.abort("blockedbyclient")
+                    return
         if handle.fault_matches(request.resource_type):
             # Injected network failure (flaky-network persona).
             # Recorded as a failure, not a guardrail block: the
