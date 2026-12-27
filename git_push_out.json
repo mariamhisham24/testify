@@ -1,5 +1,5 @@
 {
-  "staged_count": 53,
+  "staged_count": 56,
   "staged": [
     ".gitignore",
     "backend/Dockerfile",
@@ -53,11 +53,16 @@
     "frontend/src/components/ui.tsx",
     "frontend/src/components/your-docs.tsx",
     "frontend/src/lib/api.ts",
-    "frontend/src/lib/i18n.tsx"
+    "frontend/src/lib/i18n.tsx",
+    "git_push_out.json",
+    "git_secret_locate.py",
+    "git_secret_locate_out.txt"
   ],
-  "secret_hits": [
-    "(?i)(api[_-]?key|secret|password|token)\\s*=\\s*[\"\\'][^\"\\']{12,}[\"\\']",
-    "(?i)(api[_-]?key|secret|password|token)\\s*=\\s*[\"\\'][^\"\\']{12,}[\"\\']"
-  ],
-  "status": "ABORTED_SECRET_SCAN"
+  "secret_hits": [],
+  "commit_out": "[main ba51321] Sync deployed Testify: landing, PRD per scan, test-account login, scope and report fixes\n 56 files changed, 5188 insertions(+), 1309 deletions(-)\n create mode 100644 backend/alembic/versions/0003_domain_test_account.py\n create mode 100644 backend/alembic/versions/0004_per_scan_prd.py\n create mode 100644 backend/app/engine/login.py\n create mode 100644 backend/app/engine/scope.py\n create mode 100644 backend/app/security/credentials.py\n create mode 100644 backend/fly.toml\n create mode 100644 backend/tests/test_authenticated_login.py\n create mode 100644 backend/tests/test_launch_backend_round.py\n create mode 100644 backend/tests/test_mode_scope.py\n create mode 100644 backend/tests/test_report_evidence_security_fix.py\n create mode 100644 frontend/public/hero-attack.webp\n create mode 100644 frontend/public/hero-robots-new.webp\n create mode 100644 frontend/public/hero-shoe.png\n create mode 100644 frontend/public/hero-tote.png\n create mode 100644 git_push_out.json\n create mode 100644 git_secret_locate.py\n create mode 100644 git_secret_locate_out.txt\n",
+  "hash": "ba51321ec0d330e21787adb1bcfd9bec2440a2f0",
+  "push_rc": 0,
+  "push_out": "To https://github.com/mariamhisham24/testify.git\n   75f84dc..ba51321  main -> main\n",
+  "remote_head": "",
+  "status_after": ""
 }

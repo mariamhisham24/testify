@@ -1,0 +1,42 @@
+backend\app\engine\coverage.py:213:budget_exceeded: bool = False,
+backend\app\engine\coverage.py:268:elif budget_exceeded:
+backend\app\engine\coverage.py:270:reason = "request_budget"
+backend\app\engine\coverage.py:320:"budget_exceeded": budget_exceeded,
+backend\app\engine\coverage.py:367:"request_budget": "the browser request limit was reached before all checks finished",
+backend\app\engine\device_checks.py:24:and four extra loads per page would burn the request budget on
+backend\app\engine\gates.py:578:page and burn budget. The static audit still runs."""
+backend\app\engine\guardrails.py:442:max_requests_per_scan: int
+backend\app\engine\guardrails.py:487:max_requests_per_scan=500,
+backend\app\engine\guardrails.py:510:max_requests_per_scan=2000,
+backend\app\engine\loadtest.py:15:<=120s total, <=20,000 requests, <=500 requests/second.
+backend\app\engine\loadtest.py:59:MAX_REQUESTS_PER_SECOND = 500.0
+backend\app\engine\loadtest.py:77:max_requests_per_second: float = MAX_REQUESTS_PER_SECOND
+backend\app\engine\loadtest.py:102:if not (1.0 <= self.max_requests_per_second <= MAX_REQUESTS_PER_SECOND):
+backend\app\engine\loadtest.py:104:f"max_requests_per_second must be between 1 and "
+backend\app\engine\loadtest.py:105:f"{MAX_REQUESTS_PER_SECOND:.0f}"
+backend\app\engine\loadtest.py:143:"max_requests_per_second": self.max_requests_per_second,
+backend\app\engine\loadtest.py:428:limiter = _RateLimiter(profile.max_requests_per_second)
+backend\app\engine\orchestrator.py:14:pages are fingerprint-deduped so gate flipping cannot burn budget.
+backend\app\engine\orchestrator.py:94:from app.engine.runner import BrowserRunner, RequestBudget, pass_entry_gate, sanitize_url
+backend\app\engine\orchestrator.py:837:budget = RequestBudget(policy.max_requests_per_scan)
+backend\app\engine\orchestrator.py:860:runner.budget = budget
+backend\app\engine\orchestrator.py:1230:# only re-flip the gate page and burn budget. Static
+backend\app\engine\orchestrator.py:1592:budget_exceeded=budget.exceeded,
+backend\app\engine\orchestrator.py:1658:blocked=coverage_blocked, capped=capped, limited=budget.exceeded or time_left() <= 0,
+backend\app\engine\personas.py:473:_debug(debug, event="dead_probe_budget_reached",
+backend\app\engine\personas.py:1668:"""Sequential personas (shared request budget + one browser),
+backend\app\engine\runner.py:21:- A per-scan request budget (ModePolicy.max_requests_per_scan) caps
+backend\app\engine\runner.py:376:class RequestBudget:
+backend\app\engine\runner.py:431:self.budget = RequestBudget(policy.max_requests_per_scan)
+backend\app\engine\runner.py:535:def _spend_request_budget(self) -> bool:
+backend\app\engine\runner.py:536:if not self.budget.take():
+backend\app\engine\runner.py:542:def budget_exceeded(self) -> bool:
+backend\app\engine\runner.py:543:return self.budget.exceeded
+backend\app\engine\runner.py:621:if not self._spend_request_budget():
+backend\app\engine\runner.py:625:block_reason="per-scan request budget exceeded",
+backend\app\engine\runner.py:691:if not self._spend_request_budget():
+backend\app\engine\runner.py:692:await ws_route.close(code=1008, reason="request budget exceeded")
+backend\app\engine\runtime_checks.py:156:continue  # our guardrails/budget, not the site's failure
+backend\app\engine\verifier.py:128:BrowserRunner (fresh browser, no cookies/storage/request budget
+backend\app\report\i18n.py:626:"request_budget": "بلغ الفحص الحد الأقصى للطلبات قبل اكتمال الاختبارات",
+backend\app\scans\service.py:90:# Per-scan PRD cap. Matches the extraction budget in

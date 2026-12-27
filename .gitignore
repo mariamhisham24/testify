@@ -143,3 +143,6 @@ launch_*.py
 redesign_*.py
 mockup_*.py
 fix_*.py
+
+# local helper scripts
+/*.py

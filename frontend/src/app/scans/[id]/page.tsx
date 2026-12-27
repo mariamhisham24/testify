@@ -784,11 +784,6 @@ function ScanDetailInner() {
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
             {t("detail.failed.body")}
           </p>
-          {lang !== "ar" && scan.summary_verdict && (
-            <p className="mt-3 break-words text-sm text-muted" dir="auto">
-              {scan.summary_verdict}
-            </p>
-          )}
           <Link href="/scans/new" className={`${btnGhost} mt-6`}>
             {t("nav.newScan")}
           </Link>
@@ -866,11 +861,6 @@ function ScanDetailInner() {
           {lang === "ar" && report?.counts.functional_groups != null && report.counts.ux_groups != null && (
             <p className="mt-4 max-w-3xl text-sm leading-relaxed text-muted">
               مشاكل الوظائف: {fmtNum(report.counts.functional_groups)} · تجربة المستخدم وإمكانية الوصول: {fmtNum(report.counts.ux_groups)}.
-            </p>
-          )}
-          {lang !== "ar" && scan.summary_verdict && (
-            <p className="mt-4 max-w-3xl break-words text-[15px] leading-relaxed text-muted" dir="auto">
-              {scan.summary_verdict.replace(/^We couldn.t fully check this site[^.]*\.\s*/,"")}
             </p>
           )}
 
@@ -1039,9 +1029,9 @@ function ScanDetailInner() {
                 ).map((outcome) => (
                   <li
                     key={outcome.persona}
-                    className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-3"
+                    className="flex flex-col gap-1 py-3 sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-3"
                   >
-                    <span className="min-w-36 font-medium text-fg">
+                    <span className="font-medium text-fg sm:min-w-36">
                       {personaLabel(outcome.persona, t)}
                     </span>
                     <span className="tnum text-sm text-muted">
@@ -1050,7 +1040,7 @@ function ScanDetailInner() {
                         fmtNum(outcome.pages_count ?? outcome.pages?.length ?? 0),
                       )}
                     </span>
-                    <span className="min-w-0 flex-1 text-sm leading-relaxed text-muted" dir="auto">
+                    <span className="min-w-0 flex-1 break-words text-sm leading-relaxed text-muted" dir="auto">
                       {(outcome.verified_findings ?? 0) > 0
                         ? t("detail.personas.verifiedGroups").replace(
                             "{n}",
@@ -1142,7 +1132,7 @@ function ScanDetailInner() {
                 </dl>
                 {load.steps.length > 0 && (
                   <div className="mt-5 overflow-x-auto rounded-lg border border-border">
-                    <table className="w-full min-w-[480px] text-sm">
+                    <div className="overflow-x-auto"><table className="w-full min-w-[480px] text-sm">
                       <thead>
                         <tr className="border-b border-border bg-raised/60 text-start micro-label text-muted">
                           <th className="px-4 py-2.5 text-start font-medium">{t("detail.load.col.vus")}</th>
@@ -1178,7 +1168,7 @@ function ScanDetailInner() {
                           );
                         })}
                       </tbody>
-                    </table>
+                    </table></div>
                   </div>
                 )}
               </>

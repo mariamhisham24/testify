@@ -1,0 +1,125 @@
+backend/app/engine/orchestrator.py:1:"""Scan orchestrator: discovery -> static UX audit -> personas -> verify.
+backend/app/engine/orchestrator.py:6:from server-side facts only (``domain_verified`` from the domains
+backend/app/engine/orchestrator.py:14:pages are fingerprint-deduped so gate flipping cannot burn budget.
+backend/app/engine/orchestrator.py:31:6. Dedupe by verifier signature, cap verification volume
+backend/app/engine/orchestrator.py:33:contexts. Only Verified 2/2 findings leave this module as bugs;
+backend/app/engine/orchestrator.py:94:from app.engine.runner import BrowserRunner, RequestBudget, pass_entry_gate, sanitize_url
+backend/app/engine/orchestrator.py:107:from app.engine.verifier import VerificationOutcome, finding_signature, verify_finding
+backend/app/engine/orchestrator.py:111:#: Hard cap on candidates sent to the verifier per scan. Verification
+backend/app/engine/orchestrator.py:113:#: group; unbounded verification is a cost/abuse hole. Overflow is
+backend/app/engine/orchestrator.py:117:#: seeded findings out of verification on the benchmark store.
+backend/app/engine/orchestrator.py:118:MAX_VERIFY_FINDINGS = 30
+backend/app/engine/orchestrator.py:157:verified_findings: list[Finding] = field(default_factory=list)
+backend/app/engine/orchestrator.py:158:discarded: list[VerificationOutcome] = field(default_factory=list)
+backend/app/engine/orchestrator.py:168:verification_overflow_count: int = 0
+backend/app/engine/orchestrator.py:173:# Phase 5: transparent scores over verified findings (+ load
+backend/app/engine/orchestrator.py:200:"verified_count": len(self.verified_findings),
+backend/app/engine/orchestrator.py:205:"verification_overflow_count": self.verification_overflow_count,
+backend/app/engine/orchestrator.py:319:# Per-snapshot caps so one broken template cannot flood verification
+backend/app/engine/orchestrator.py:324:"low_contrast": 30,  # aggregated by colour pair pre-verification
+backend/app/engine/orchestrator.py:382:"detection": "static DOM audit (ux_auditor), replay-verified",
+backend/app/engine/orchestrator.py:399:verified_2_of_2=False,
+backend/app/engine/orchestrator.py:590:"""One candidate per verifier signature, first occurrence wins."""
+backend/app/engine/orchestrator.py:602:def select_for_verification(
+backend/app/engine/orchestrator.py:603:findings: list[Finding], *, cap: int = MAX_VERIFY_FINDINGS
+backend/app/engine/orchestrator.py:704:domain_verified: bool = False,
+backend/app/engine/orchestrator.py:713:max_verify: int = MAX_VERIFY_FINDINGS,
+backend/app/engine/orchestrator.py:716:verify_concurrency: int = 2,
+backend/app/engine/orchestrator.py:721:"""Run one full scan. ``domain_verified`` is a server-derived fact
+backend/app/engine/orchestrator.py:746:domain_verified=domain_verified,
+backend/app/engine/orchestrator.py:750:domain_verified or root_target.is_local_demo
+backend/app/engine/orchestrator.py:756:detail="test-account login requested for unverified domain",
+backend/app/engine/orchestrator.py:759:"you have verified ownership of."
+backend/app/engine/orchestrator.py:763:not domain_verified or config.mode.value != "full_chaos"
+backend/app/engine/orchestrator.py:770:detail="load test requires verified Full Chaos on non-demo targets",
+backend/app/engine/orchestrator.py:772:"Load testing requires Full Chaos on a verified domain."
+backend/app/engine/orchestrator.py:830:# discovery and shared by every runner (personas + verifier
+backend/app/engine/orchestrator.py:831:# replays) so findings behind the login verify 2/2 as well.
+backend/app/engine/orchestrator.py:837:budget = RequestBudget(policy.max_requests_per_scan)
+backend/app/engine/orchestrator.py:843:# Verification replays must not write evidence files:
+backend/app/engine/orchestrator.py:860:runner.budget = budget
+backend/app/engine/orchestrator.py:1126:# a broken internal link — a real, replay-verifiable
+backend/app/engine/orchestrator.py:1156:verified_2_of_2=False,
+backend/app/engine/orchestrator.py:1230:# only re-flip the gate page and burn budget. Static
+backend/app/engine/orchestrator.py:1333:# -- dedupe, cap, verify ------------------------------------------
+backend/app/engine/orchestrator.py:1336:# group each; the representative is replay-verified 2/2 and
+backend/app/engine/orchestrator.py:1344:selected, overflow = select_for_verification(candidates, cap=max_verify)
+backend/app/engine/orchestrator.py:1345:outcome.verification_overflow_count = len(overflow)
+backend/app/engine/orchestrator.py:1348:VerificationOutcome(
+backend/app/engine/orchestrator.py:1350:verified=False,
+backend/app/engine/orchestrator.py:1353:f"verification cap ({max_verify}) reached; lower-severity "
+backend/app/engine/orchestrator.py:1481:# Grouped verification: one fresh persona run reproduces (or
+backend/app/engine/orchestrator.py:1516:# Verification replays run with bounded concurrency: each replay
+backend/app/engine/orchestrator.py:1522:verify_semaphore = asyncio.Semaphore(max(1, verify_concurrency))
+backend/app/engine/orchestrator.py:1523:completed_verifications = 0
+backend/app/engine/orchestrator.py:1525:async def verify_one(
+backend/app/engine/orchestrator.py:1527:) -> tuple[int, VerificationOutcome]:
+backend/app/engine/orchestrator.py:1528:nonlocal completed_verifications
+backend/app/engine/orchestrator.py:1529:async with verify_semaphore:
+backend/app/engine/orchestrator.py:1531:return index, VerificationOutcome(
+backend/app/engine/orchestrator.py:1533:verified=False,
+backend/app/engine/orchestrator.py:1535:discarded_reason="scan timeout before verification replay",
+backend/app/engine/orchestrator.py:1538:verification = await asyncio.wait_for(
+backend/app/engine/orchestrator.py:1539:verify_finding(finding, replay),
+backend/app/engine/orchestrator.py:1543:verification = VerificationOutcome(
+backend/app/engine/orchestrator.py:1545:verified=False,
+backend/app/engine/orchestrator.py:1547:discarded_reason="scan timeout during verification replay",
+backend/app/engine/orchestrator.py:1549:completed_verifications += 1
+backend/app/engine/orchestrator.py:1552:"stage": "verifying",
+backend/app/engine/orchestrator.py:1554:f"Verified {completed_verifications}/"
+backend/app/engine/orchestrator.py:1558:+ int(15 * completed_verifications / max(1, len(selected))),
+backend/app/engine/orchestrator.py:1561:return index, verification
+backend/app/engine/orchestrator.py:1563:verification_results = await asyncio.gather(
+backend/app/engine/orchestrator.py:1564:*(verify_one(index, finding) for index, finding in enumerate(selected))
+backend/app/engine/orchestrator.py:1566:for _index, verification in sorted(verification_results, key=lambda pair: pair[0]):
+backend/app/engine/orchestrator.py:1567:if "scan timeout" in (verification.discarded_reason or ""):
+backend/app/engine/orchestrator.py:1569:if verification.verified:
+backend/app/engine/orchestrator.py:1570:outcome.verified_findings.append(verification.finding)
+backend/app/engine/orchestrator.py:1572:outcome.discarded.append(verification)
+backend/app/engine/orchestrator.py:1575:# is part of the verifier signature, so candidates keep their
+backend/app/engine/orchestrator.py:1577:outcome.verified_findings = finalize_group_titles(
+backend/app/engine/orchestrator.py:1578:outcome.verified_findings)
+backend/app/engine/orchestrator.py:1581:outcome.verified_findings = await enrich_findings(
+backend/app/engine/orchestrator.py:1582:outcome.verified_findings, rag_search=rag_search
+backend/app/engine/orchestrator.py:1592:budget_exceeded=budget.exceeded,
+backend/app/engine/orchestrator.py:1607:verified_findings=outcome.verified_findings,
+backend/app/engine/orchestrator.py:1630:domain_verified=domain_verified,
+backend/app/engine/orchestrator.py:1646:# A failed load test must not lose the verified QA
+backend/app/engine/orchestrator.py:1658:blocked=coverage_blocked, capped=capped, limited=budget.exceeded or time_left() <= 0,
+backend/app/engine/orchestrator.py:1661:scores = compute_scores(outcome.verified_findings, load_result=load_result)
+backend/app/engine/orchestrator.py:1673:"verified_findings_counted": len(outcome.verified_findings),
+backend/app/engine/orchestrator.py:1682:outcome.verified_findings,
+backend/app/engine/verifier.py:1:"""Verified 2/2: deterministic replay before a finding becomes a bug.
+backend/app/engine/verifier.py:6:reproduces in both runs is it marked ``verified_2_of_2`` and allowed
+backend/app/engine/verifier.py:57:class VerificationOutcome:
+backend/app/engine/verifier.py:58:finding: Finding  # verified copy, or the original candidate
+backend/app/engine/verifier.py:59:verified: bool
+backend/app/engine/verifier.py:69:async def verify_finding(finding: Finding, replay: ReplayFn) -> VerificationOutcome:
+backend/app/engine/verifier.py:70:"""Replay twice; verified only on 2/2 signature reproduction."""
+backend/app/engine/verifier.py:89:verified = finding.model_copy(update={"verified_2_of_2": True})
+backend/app/engine/verifier.py:90:return VerificationOutcome(
+backend/app/engine/verifier.py:91:finding=verified, verified=True, reproductions=2,
+backend/app/engine/verifier.py:97:"discarded as unverified (flaky, transient, or false positive)"
+backend/app/engine/verifier.py:102:"Discarding unverified finding persona=%s title=%r reproductions=%d",
+backend/app/engine/verifier.py:105:return VerificationOutcome(
+backend/app/engine/verifier.py:106:finding=finding, verified=False, reproductions=reproductions,
+backend/app/engine/verifier.py:111:async def verify_findings(
+backend/app/engine/verifier.py:114:) -> list[VerificationOutcome]:
+backend/app/engine/verifier.py:115:"""Verify a batch, grouping replay construction by persona."""
+backend/app/engine/verifier.py:116:outcomes: list[VerificationOutcome] = []
+backend/app/engine/verifier.py:119:await verify_finding(finding, replay_for_persona(finding.persona)))
+backend/app/engine/verifier.py:128:BrowserRunner (fresh browser, no cookies/storage/request budget
+backend/app/engine/verifier.py:132:# Imported here to keep verifier importable without personas/runner
+backend/app/engine/guardrails.py:441:requires_verified_domain: bool
+backend/app/engine/guardrails.py:442:max_requests_per_scan: int
+backend/app/engine/guardrails.py:465:domain_verified: bool = False,
+backend/app/engine/guardrails.py:468:"""Policy for a scan. ``domain_verified`` and ``is_local_demo`` are
+backend/app/engine/guardrails.py:470:input. Full Chaos requires a verified domain, except on our own
+backend/app/engine/guardrails.py:486:requires_verified_domain=False,
+backend/app/engine/guardrails.py:487:max_requests_per_scan=500,
+backend/app/engine/guardrails.py:496:if not domain_verified and not is_local_demo:
+backend/app/engine/guardrails.py:498:detail="full_chaos requested for unverified domain",
+backend/app/engine/guardrails.py:501:"verified ownership of. Verify the domain or run Safe Live."
+backend/app/engine/guardrails.py:509:requires_verified_domain=True,
+backend/app/engine/guardrails.py:510:max_requests_per_scan=2000,
+backend/app/engine/guardrails.py:513:"testing; verified domains (or the local demo) only."
