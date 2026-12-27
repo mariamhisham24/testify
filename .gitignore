@@ -118,3 +118,4 @@ frontend/public/logos/logo-icon.png
 frontend/public/logos/logo-light.png
 /package.json
 /package-lock.json
+/.env.example
