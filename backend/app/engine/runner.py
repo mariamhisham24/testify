@@ -626,6 +626,9 @@ class BrowserRunner:
         if scheme in _SAFE_SCHEMES_NO_NETWORK:
             await route.continue_()
             return
+        if request.resource_type in ("media",):
+            await route.abort("blockedbyclient")
+            return
         host = (urlsplit(url).hostname or "").lower()
         # Analytics/trackers are noise for QA and repeat on every
         # persona reload: block them, never count them.

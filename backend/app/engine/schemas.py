@@ -222,9 +222,9 @@ class ScanConfig(BaseModel):
         default_factory=lambda: [DESKTOP, MOBILE], min_length=1, max_length=3
     )
     max_pages: int = Field(default=3, ge=1, le=10)
-    page_timeout_ms: int = Field(default=30_000, ge=1_000, le=60_000)
-    persona_timeout_ms: int = Field(default=120_000, ge=5_000, le=300_000)
-    scan_timeout_ms: int = Field(default=600_000, ge=30_000, le=1_800_000)
+    page_timeout_ms: int = Field(default=15_000, ge=1_000, le=60_000)
+    persona_timeout_ms: int = Field(default=45_000, ge=5_000, le=300_000)
+    scan_timeout_ms: int = Field(default=300_000, ge=30_000, le=1_800_000)
 
     @field_validator("target_url")
     @classmethod

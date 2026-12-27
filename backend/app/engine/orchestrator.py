@@ -974,7 +974,7 @@ async def run_scan(
                 page_findings: list[Finding] = []
                 try:
                     response = await handle.goto(url)
-                    await handle.page.wait_for_timeout(400)
+                    await handle.page.wait_for_timeout(120)
                     snap = await extract_snapshot(handle.page)
                     http_status = getattr(response, "status", None)
                     if not isinstance(http_status, int):
@@ -1279,7 +1279,15 @@ async def run_scan(
                 ctx = PersonaContext(
                     config=config, policy=policy, target=page_target, runner=runner, actions=actions
                 )
-                result = await persona_runner(name, ctx)
+                try:
+                    result = await asyncio.wait_for(
+                        persona_runner(name, ctx),
+                        timeout=max(5.0, min(config.persona_timeout_ms/1000, time_left())),
+                    )
+                except asyncio.TimeoutError:
+                    merged.errors.append(
+                        f"persona time cap reached on {sanitize_url(page.url)}; moved on")
+                    continue
                 merged.findings.extend(result.findings)
                 merged.errors.extend(result.errors)
                 merged.debug.extend(
@@ -1374,7 +1382,7 @@ async def run_scan(
                 handle = await fresh.new_page(DESKTOP)
                 try:
                     await handle.goto(page_url)
-                    await handle.page.wait_for_timeout(400)
+                    await handle.page.wait_for_timeout(120)
                     return await _security_audit_handle(handle, page_url)
                 finally:
                     await handle.close()
@@ -1408,7 +1416,7 @@ async def run_scan(
                 handle = await fresh.new_page(viewport)
                 try:
                     response = await handle.goto(page_url)
-                    await handle.page.wait_for_timeout(400)
+                    await handle.page.wait_for_timeout(120)
                     snap = await extract_snapshot(handle.page)
                     http_status = getattr(response, "status", None)
                     http_status = http_status \
