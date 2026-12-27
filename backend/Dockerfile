@@ -16,9 +16,9 @@ WORKDIR /app/backend
 # playwright package plus its OS libraries.
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt \
-    && playwright install --with-deps chromium \
     && apt-get update \
-    && apt-get install -y --no-install-recommends fonts-dejavu-core fonts-noto-core \
+    && apt-get install -y --no-install-recommends libatomic1 fonts-dejavu-core fonts-noto-core \
+    && playwright install --with-deps chromium \
     && test -r /usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf \
     && test -r /usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf \
     && rm -rf /var/lib/apt/lists/*
