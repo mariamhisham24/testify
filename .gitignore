@@ -146,3 +146,12 @@ fix_*.py
 
 # local helper scripts
 /*.py
+
+budget_report_fix.py
+git_clean_push.py
+fix_summary_mobile.py
+fix_mobile_scan.py
+budget_fix_deploy.py
+mockup_verify_deploy.py
+light_deploy_git.py
+git_probe.py
