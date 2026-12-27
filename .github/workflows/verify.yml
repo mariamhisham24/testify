@@ -59,6 +59,31 @@ jobs:
           if not cases or any(c.find("skipped") is not None for c in cases):
               raise SystemExit("Missing or skipped Chromium test")
           PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test the seeded store and clean control on loopback
+        run: |
+          npm ci --prefix ../demo-store
+          node ../demo-store/server.js > "$RUNNER_TEMP/store.log" 2>&1 &
+          store=$!
+          trap 'kill "$store" || true' EXIT
+          curl -fsS --retry 8 --retry-connrefused http://localhost:3001/ -o /dev/null
+          python -m benchmark.run_benchmark --with-load --output "$RUNNER_TEMP/bench.json"
+          python -m fixtures.run_matrix --only clean --output "$RUNNER_TEMP/clean.json"
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          bench = json.loads((root / "bench.json").read_text())
+          clean = json.loads((root / "clean.json").read_text())
+          control = clean["results"][0]
+          missed = [b["title"] for b in bench["bugs"] if not b["detected"]]
+          print("Missed:", missed, "Load:", bench["load_test"])
+          print("Clean:", clean["clean_false_positives"], control["health_score"], control["clarity_score"], control["coverage"])
+          assert bench["recall"] == 1 and bench["load_test"]["overall_recall_incl_load"] == 1
+          assert clean["clean_false_positives"] == 0 and control["health_score"] == control["clarity_score"] == 100
+          PY
   containers:
     runs-on: ubuntu-latest
     timeout-minutes: 30

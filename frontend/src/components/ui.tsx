@@ -401,9 +401,9 @@ export function Header() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-bg/85 backdrop-blur">
-      <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-3 px-4 sm:px-6">
+      <div className="mx-auto flex h-[72px] w-full max-w-6xl items-center gap-1 px-3 sm:gap-3 sm:px-6">
         <Link href={user ? "/dashboard" : "/"} className="shrink-0" aria-label="Testify">
-          <TestifyLogo height={42} priority />
+          <TestifyLogo height={pathname === "/" ? 56 : 42} priority />
         </Link>
         <nav className="ms-4 hidden items-center gap-1 md:flex" aria-label="Primary">
           {(user ? appLinks : landingLinks).map((link) => {
@@ -422,7 +422,7 @@ export function Header() {
             );
           })}
         </nav>
-        <div className="ms-auto flex items-center gap-2 sm:gap-3">
+        <div className="ms-auto flex items-center gap-1 sm:gap-3">
           <ThemeToggle />
           <LangToggle />
           {user ? (
@@ -441,7 +441,7 @@ export function Header() {
               </Link>
               <button
                 type="button"
-                className="rounded-md px-2.5 py-2 text-sm text-muted transition hover:bg-raised hover:text-fg"
+                className="rounded-md px-1 py-2 text-xs sm:px-2.5 sm:text-sm text-muted transition hover:bg-raised hover:text-fg"
                 onClick={() => {
                   signOut();
                   router.push("/");
@@ -454,11 +454,11 @@ export function Header() {
             <>
               <Link
                 href="/login"
-                className="rounded-md px-2.5 py-2 text-sm text-muted transition hover:bg-raised hover:text-fg"
+                className="rounded-md px-1 py-2 text-xs sm:px-2.5 sm:text-sm text-muted transition hover:bg-raised hover:text-fg"
               >
                 {t("nav.signIn")}
               </Link>
-              <Link href="/register" className={`${btnPrimary} !px-3.5 !py-2`}>
+              <Link href="/register" className={`${btnPrimary} !px-2 !py-2 !text-xs sm:!px-3.5 sm:!text-sm`}>
                 {t("nav.startFree")}
               </Link>
             </>
