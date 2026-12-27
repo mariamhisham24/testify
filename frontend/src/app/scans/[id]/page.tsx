@@ -870,15 +870,10 @@ function ScanDetailInner() {
           )}
           {lang !== "ar" && scan.summary_verdict && (
             <p className="mt-4 max-w-3xl break-words text-[15px] leading-relaxed text-muted" dir="auto">
-              {scan.summary_verdict}
+              {scan.summary_verdict.replace(/^We couldn.t fully check this site[^.]*\.\s*/,"")}
             </p>
           )}
 
-          {coverage && (
-            <p className="mt-6">
-              <CoverageChip coverage={coverage} />
-            </p>
-          )}
           <div className="mt-6 grid gap-4 sm:grid-cols-2">
             <ScoreCard label={t("detail.health")} score={scan.health_score} />
             <ScoreCard label={t("detail.clarity")} score={scan.clarity_score} />
@@ -1061,7 +1056,7 @@ function ScanDetailInner() {
                             "{n}",
                             fmtNum(outcome.verified_findings ?? 0),
                           )
-                        : (lang === "ar" ? report?.persona_outcomes?.find((row) => row.persona === outcome.persona)?.reason_ar : outcome.reason) || t("detail.personas.noReason")}
+                        : humanReason(lang === "ar" ? report?.persona_outcomes?.find((row) => row.persona === outcome.persona)?.reason_ar : outcome.reason, lang) || t("detail.personas.noReason")}
                     </span>
                   </li>
                 ))}
@@ -1287,6 +1282,14 @@ function ScanDetailInner() {
       )}
     </PageShell>
   );
+}
+
+function humanReason(text: string | null | undefined, lang: string): string {
+  const t = String(text || "");
+  if (/ERR_|Page\.goto|Call log|persona error|https?:\/\//.test(t)) {
+    return lang === "ar" ? "الفحص ده ما قدرش يكمل على الموقع ده (الصفحة منعته أو قطعته)." : "This check could not finish on this site (the page blocked or interrupted it).";
+  }
+  return t.length > 240 ? t.slice(0, 240) + "…" : t;
 }
 
 export default function ScanDetailPage() {

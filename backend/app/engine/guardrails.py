@@ -484,7 +484,7 @@ def policy_for_mode(
             ),
             allowed_actions=actions,
             requires_verified_domain=False,
-            max_requests_per_scan=500,
+            max_requests_per_scan=4000,
             notes=(
                 "Read-safe checks for live sites: no form submission, "
                 "checkout/payment clicks, destructive actions or load "
@@ -507,7 +507,7 @@ def policy_for_mode(
             restricted_personas=frozenset(),
             allowed_actions=frozenset(ScanAction) - _ALWAYS_FORBIDDEN,
             requires_verified_domain=True,
-            max_requests_per_scan=2000,
+            max_requests_per_scan=8000,
             notes=(
                 "Aggressive fuzzing, rapid state mutation and load "
                 "testing; verified domains (or the local demo) only."

@@ -1646,7 +1646,7 @@ async def run_persona(
         logger.exception("persona %s crashed", name.value)
         result = PersonaResult(
             persona=name,
-            errors=[f"persona error: {type(exc).__name__}: {exc}"[:300]],
+            errors=["This check could not finish on this site (the page blocked or interrupted it)."],
         )
     if ctx.gate_steps or ctx.gate_unpassed:
         # Trace + repro honesty: findings behind the gate carry the

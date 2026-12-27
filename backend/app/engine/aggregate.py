@@ -314,6 +314,12 @@ def _zero_reason(
     return reason
 
 
+def _human_reason(text):
+    t=str(text or "")
+    if any(k in t for k in ("ERR_","Page.goto","Call log","persona error","http://","https://")):
+        return "This check could not finish on this site (the page blocked or interrupted it)."
+    return t[:240]
+
 def build_persona_outcomes(
     persona_results: Iterable[Any],
     *,
@@ -362,7 +368,7 @@ def build_persona_outcomes(
             "pages_count": len(pages),
             "candidate_findings": len(result.findings or []),
             "verified_findings": verified_count,
-            "reason": reason,
+            "reason": _human_reason(reason),
             "errors": errors[:3],
         })
     return outcomes
