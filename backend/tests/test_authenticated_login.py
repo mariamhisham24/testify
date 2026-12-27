@@ -392,7 +392,7 @@ def test_unreadable_saved_account_is_distinct_from_missing(env):
         assert lookup(db, ids["bob"], domain.hostname, settings=env["settings"]) is None
 
 
-@pytest.mark.parametrize("mode,limit", [(ScanMode.SAFE_LIVE, 500), (ScanMode.FULL_CHAOS, 2000)])
+@pytest.mark.parametrize("mode,limit", [(ScanMode.SAFE_LIVE, 20000), (ScanMode.FULL_CHAOS, 40000)])
 def test_scan_budget_shared_across_replays(mode, limit):
     from app.engine.runner import RequestBudget
     runs = [_runner("http://localhost:3001/") for _ in range(3)]

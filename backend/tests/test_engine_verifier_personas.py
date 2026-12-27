@@ -165,7 +165,7 @@ def test_persona_crash_becomes_error_entry():
     result = asyncio.run(run_persona(
         PersonaName.RTL_BREAKER, fake_ctx(), fn=boom))
     assert result.findings == []
-    assert result.errors and "kaboom" in result.errors[0]
+    assert result.errors and "could not finish" in result.errors[0] and "kaboom" not in result.errors[0]
 
 
 def test_persona_timeout_becomes_error_entry():
