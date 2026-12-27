@@ -307,23 +307,22 @@ export default function Home() {
 
           {/* Full Chaos */}
           <Reveal delay={120} className="h-full">
-            <article className="hover-lift relative flex h-full flex-col overflow-hidden rounded-2xl border border-[#2d3e24] bg-[#12190e] p-7 text-[#f4f7f0] shadow-[0_24px_60px_-28px_rgba(10,15,10,0.85)] dark:border-accent/35 dark:bg-[#151e11] sm:p-9">
-              <div className="grid-backdrop pointer-events-none absolute inset-0 opacity-25" aria-hidden />
+            <article className="hover-lift relative flex h-full flex-col overflow-hidden rounded-2xl border-2 border-accent/50 bg-[#f7fee7] p-7 text-[#1a2e05] shadow-[0_12px_36px_-24px_rgba(101,163,13,0.45)] sm:p-9">
               <div className="absolute inset-x-0 top-0 h-1 bg-accent" aria-hidden />
               <div className="relative flex flex-wrap items-center justify-between gap-3">
-                <h3 className="flex items-center gap-3 text-2xl font-semibold tracking-tight text-[#c8ff4d]">
+                <h3 className="flex items-center gap-3 text-2xl font-semibold tracking-tight text-[#3f6212]">
                   <ModeIcon mode="full_chaos" size={26} />
                   {t("safety.chaos.title")}
                 </h3>
-                <span className="rounded-full border border-[#c8ff4d]/35 bg-[#c8ff4d]/10 px-3 py-1 text-xs font-semibold text-[#c8ff4d]">
+                <span className="rounded-full border border-[#c8ff4d]/35 bg-[#c8ff4d]/10 px-3 py-1 text-xs font-semibold text-[#3f6212]">
                   {t("mode.full_chaos.tag")}
                 </span>
               </div>
-              <p className="relative mt-3 text-sm leading-relaxed text-[#c6d1be]">{t("safety.chaos.body")}</p>
-              <ul className="relative mt-6 space-y-3 border-t border-white/10 pt-6">
+              <p className="relative mt-3 text-sm leading-relaxed text-[#4d5b3a]">{t("safety.chaos.body")}</p>
+              <ul className="relative mt-6 space-y-3 border-t border-[#d9f99d] pt-6">
                 {(["modes.chaos.point1", "modes.chaos.point2", "modes.chaos.point3"] as TKey[]).map((point) => (
-                  <li key={point} className="flex items-start gap-3 text-[15px] text-[#f4f7f0]">
-                    <CheckIcon className="stroke-accent-text" />
+                  <li key={point} className="flex items-start gap-3 text-[15px] text-[#1a2e05]">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-sm font-bold" style={{ backgroundColor: "#a3e635", color: "#0a0a0a" }} aria-hidden>✓</span>
                     {t(point)}
                   </li>
                 ))}
@@ -429,19 +428,19 @@ export default function Home() {
 
       {/* 3. Benchmark Proof Strip */}
       <section className="bg-bg px-4 py-10 sm:px-6 lg:py-14">
-        <div className="mx-auto w-full max-w-7xl rounded-2xl bg-[#11150e] px-6 py-8 text-[#f4f7f0] shadow-[0_28px_70px_-30px_rgba(10,15,10,0.85)] sm:px-10 sm:py-10">
+        <div className="mx-auto w-full max-w-7xl rounded-2xl border border-[#d9f99d] bg-[#f7fee7] px-6 py-8 text-[#1a2e05] shadow-[0_12px_36px_-24px_rgba(101,163,13,0.4)] sm:px-10 sm:py-10">
           <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <h2 className="text-xl font-semibold tracking-tight text-white sm:text-2xl">{t("proof.title")}</h2>
-            <p className="text-[13px] leading-relaxed text-[#aebba4]">{t("proof.note")}</p>
+            <h2 className="text-xl font-semibold tracking-tight text-[#1a2e05] sm:text-2xl">{t("proof.title")}</h2>
+            <p className="text-[13px] leading-relaxed text-[#4d5b3a]">{t("proof.note")}</p>
           </div>
           <dl className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
             {proof.map((item, i) => (
               <Reveal key={item.label} delay={i * 80}>
-                <div className="border-white/10 p-2 sm:border-s sm:ps-6 sm:first:border-s-0 sm:first:ps-2">
-                  <dd className="tnum text-4xl font-bold tracking-tight text-white sm:text-5xl">
+                <div className="border-[#d9f99d] p-2 sm:border-s sm:ps-6 sm:first:border-s-0 sm:first:ps-2">
+                  <dd className="tnum text-4xl font-bold tracking-tight text-[#1a2e05] sm:text-5xl">
                     {item.value}
                   </dd>
-                  <dt className="mt-2 text-sm leading-snug text-[#c6d1be]">{t(item.label)}</dt>
+                  <dt className="mt-2 text-sm leading-snug text-[#4d5b3a]">{t(item.label)}</dt>
                 </div>
               </Reveal>
             ))}
@@ -595,21 +594,19 @@ export default function Home() {
       </section>
 
       {/* 9. Closed beta spotlight CTA */}
-      <section id="beta" className="scroll-mt-24 border-t border-border" style={{ backgroundColor: "#0a0a0a", color: "#f9fafb" }}>
+      <section id="beta" className="scroll-mt-24" style={{ backgroundColor: "#ffffff", color: "#111827" }}>
         <div className={SECTION}>
-          <Reveal><div className="relative overflow-hidden rounded-2xl border border-border p-8 shadow-[0_24px_60px_-30px_rgba(132,204,22,0.35)] sm:p-12" style={{ backgroundColor: "#111111", color: "#f9fafb" }}>
-            <div className="grid-backdrop pointer-events-none absolute inset-0 opacity-30" aria-hidden />
-            <div className="pointer-events-none absolute -bottom-24 end-0 h-72 w-72 rounded-full bg-accent/20 blur-3xl" aria-hidden />
-            <div className="relative grid gap-10 lg:grid-cols-[1.15fr_0.85fr] lg:items-center">
+          <Reveal><div className="rounded-2xl p-8 sm:p-12" style={{ backgroundColor: "#f7fee7", color: "#111827", border: "1px solid #d9f99d" }}>
+            <div className="grid gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
               <div>
-                <span className="inline-flex items-center gap-2 rounded-full border border-accent/40 bg-accent/10 px-3 py-1 micro-label text-accent-text">
-                  <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />
+                <span className="inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em]" style={{ backgroundColor: "#a3e635", color: "#0a0a0a" }}>
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "#0a0a0a" }} aria-hidden />
                   {t("nav.beta")}
                 </span>
-                <h2 className="mt-5 text-3xl font-semibold tracking-tight sm:text-4xl" style={{ color: "#f9fafb" }}>
+                <h2 className="mt-5 text-3xl font-semibold tracking-tight sm:text-4xl" style={{ color: "#111827" }}>
                   {t("beta.title")}
                 </h2>
-                <p className="mt-3 max-w-xl text-base leading-relaxed" style={{ color: "#d1d5db" }}>
+                <p className="mt-3 max-w-xl text-base leading-relaxed" style={{ color: "#4b5563" }}>
                   {t("beta.body")}
                 </p>
                 <div className="mt-8 flex flex-wrap items-center gap-4">
@@ -619,14 +616,14 @@ export default function Home() {
                 </div>
               </div>
 
-              <ul className="space-y-3">
+              <ul className="space-y-3.5">
                 {(["beta.point1", "beta.point2", "beta.point3"] as TKey[]).map((key) => (
                   <li
                     key={key}
-                    className="flex items-start gap-3 rounded-xl border border-border px-4 py-3.5 text-sm"
-                    style={{ backgroundColor: "#1a1a1a", color: "#f9fafb" }}
+                    className="flex items-center gap-3 rounded-xl px-5 py-4 text-[15px] font-medium"
+                    style={{ backgroundColor: "#ffffff", color: "#111827", border: "1px solid #d9f99d" }}
                   >
-                    <CheckIcon className="stroke-accent-text" />
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-sm font-bold" style={{ backgroundColor: "#a3e635", color: "#0a0a0a" }} aria-hidden>✓</span>
                     <span>{t(key)}</span>
                   </li>
                 ))}
