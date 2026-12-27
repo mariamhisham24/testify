@@ -71,6 +71,7 @@ export interface Bug {
 }
 
 export interface Coverage {
+  blocked_pages?: Array<{ url?: string; reason?: string }>;
   level?: "full" | "limited" | "blocked" | string | null;
   pages_audited?: number | null;
   pages_attempted?: number | null;
@@ -101,7 +102,15 @@ export function coverageOf(
 
 /** Per-persona outcome: what ran, where, and why it found
  *  nothing when it found nothing. Absent/empty on older scans. */
+export interface ModeCheck {
+  key: string;
+  status: string;
+  label: Record<"ar" | "en", string>;
+  reason: Record<"ar" | "en", string>;
+}
+
 export interface PersonaOutcome {
+  reason_ar?: string | null;
   persona: string;
   ran: boolean;
   status: "findings" | "no_findings" | "skipped" | "error" | string;
@@ -118,7 +127,14 @@ export interface RequirementCriterion {
   kind: string;
   status: "pass" | "fail" | "not_tested" | string;
   check?: string | null;
-  evidence?: string;
+  evidence?: string | null;
+  /** Verbatim line from the user's PRD this verdict came from.
+   *  `source_quote` is the assumed contract; the aliases are read
+   *  defensively so an older payload still shows its quote. */
+  source_quote?: string | null;
+  quote?: string | null;
+  prd_quote?: string | null;
+  source?: string | null;
 }
 
 export interface RequirementCoverage {
@@ -127,6 +143,7 @@ export interface RequirementCoverage {
   total: number;
   extraction?: { method?: string; reason?: string };
   extraction_method?: string;
+  prd_title?: string | null;
 }
 
 export interface Scan {
@@ -135,6 +152,7 @@ export interface Scan {
   mode: string;
   status: ScanStatus;
   checks_config?: {
+    is_local_demo?: boolean;
     max_pages?: number;
     personas?: string[] | null;
     viewports?: string[] | null;
@@ -155,6 +173,7 @@ export interface Scan {
     updated_at?: string | null;
   } | null;
   coverage?: Coverage | string | null;
+  mode_checks?: ModeCheck[];
   persona_outcomes?: PersonaOutcome[];
   requirement_coverage?: RequirementCoverage | null;
   triage?: {
@@ -186,6 +205,8 @@ export interface ScanList {
 
 /** Rich report shape from GET /api/scans/{id}/export.json. */
 export interface ReportFinding {
+  title_ar?: string | null;
+  category_ar?: string | null;
   id: string | null;
   persona: string;
   title: string;
@@ -221,6 +242,7 @@ export interface LoadStep {
 }
 
 export interface LoadReport {
+  verdict_ar?: string | null;
   verdict: string | null;
   breaking_point_vus: number | null;
   crossed_threshold: boolean | null;
@@ -231,6 +253,8 @@ export interface LoadReport {
 }
 
 export interface ScanReport {
+  triage?: { records: Array<{ finding_title: string; user_impact_ar?: string | null }> } | null;
+  internal_test?: boolean;
   scan_id: string | null;
   target_url: string | null;
   mode: string;
@@ -248,6 +272,7 @@ export interface ScanReport {
   discarded_count: number | null;
   load: LoadReport | null;
   findings: ReportFinding[];
+  mode_checks?: ModeCheck[];
   persona_outcomes?: PersonaOutcome[];
   requirement_coverage?: RequirementCoverage | null;
   counts: {
@@ -272,6 +297,9 @@ export interface Domain {
   verification_method: string | null;
   verified_at: string | null;
   created_at: string | null;
+  has_test_account: boolean;
+  test_account_login_url: string | null;
+  test_account_saved_at: string | null;
   verification: {
     method: string;
     well_known_url: string;
@@ -466,6 +494,14 @@ export const authApi = {
 
 export interface ScanCreatePayload {
   target_url: string;
+  /** Per-website PRD for THIS scan only (paste or .txt/.md upload,
+   *  read client-side). Omitted entirely when the user adds none.
+   *  Assumed backend contract: accept both fields on scan create,
+   *  scope them to this scan/target, and return
+   *  `requirement_coverage` (criteria + counts + source_quote per
+   *  criterion) on the scan and/or export payload. */
+  prd_text?: string;
+  prd_title?: string | null;
   mode: "safe_live" | "full_chaos";
   max_pages: number;
   personas?: string[];
@@ -503,6 +539,18 @@ export const domainsApi = {
       `/api/domains/${encodeURIComponent(id)}/verify`,
       { method: "POST" },
     ),
+  saveTestAccount: (
+    id: string,
+    body: { username: string; password: string; login_url?: string },
+  ) =>
+    api<Domain>(`/api/domains/${encodeURIComponent(id)}/test-account`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  removeTestAccount: (id: string) =>
+    api<Domain>(`/api/domains/${encodeURIComponent(id)}/test-account`, {
+      method: "DELETE",
+    }),
 };
 
 /** Upload response shape is still settling backend-side; every

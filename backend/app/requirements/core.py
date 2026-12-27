@@ -1,8 +1,9 @@
 """Requirement coverage — the RAG/LLM core slice (2026-12-26).
 
-Citations alone are not enough. Here the user's own PRD (uploaded in
-Settings, tenant-isolated ``prd`` namespace) becomes the test
-plan:
+Citations alone are not enough. Here the PRD supplied for this
+scan's target (paste/upload text at scan creation, or a document
+saved for that exact hostname — never one global document reused
+across sites) becomes the test plan:
 
 1. Acceptance criteria are extracted from the PRD with structured
    output (Pydantic schema; Groq when configured, deterministic
@@ -278,6 +279,7 @@ def evaluate_coverage(
     pages_visited: Iterable[str],
     load_ran: bool = False,
     extraction_meta: dict[str, Any] | None = None,
+    prd: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Per-criterion pass/fail/not_tested from executed evidence only."""
     findings = list(verified_findings)
@@ -358,6 +360,24 @@ def evaluate_coverage(
     return {
         "type": "requirement_coverage",
         "extraction": extraction_meta or {"method": "deterministic_fallback"},
+        # Which document judged this site (metadata only, never
+        # the full text): title, target hostname, size, and
+        # whether it came with this scan or was saved for the
+        # domain. Each criterion keeps its source_quote.
+        "prd": (
+            {
+                "title": (str(prd.get("title"))[:255]
+                          if prd.get("title") else None),
+                "hostname": (str(prd.get("hostname"))[:255]
+                             if prd.get("hostname") else None),
+                "chars": prd.get("chars"),
+                "source": prd.get("source")
+                if prd.get("source") in ("per_scan", "saved_for_domain")
+                else None,
+            }
+            if isinstance(prd, dict)
+            else None
+        ),
         "criteria": entries,
         "counts": counts,
         "total": len(entries),

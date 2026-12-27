@@ -15,7 +15,8 @@ WORKDIR /app/backend
 # playwright install pulls the Chromium build matching the installed
 # playwright package plus its OS libraries.
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt \
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && pip install --no-cache-dir -r requirements.txt \
     && playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/*
 

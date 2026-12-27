@@ -1,0 +1,40 @@
+app = "testify-api-mariam"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  ENVIRONMENT = "production"
+  ALLOW_LOCAL_TARGETS = "false"
+  MAX_CONCURRENT_SCANS_GLOBAL = "1"
+  MAX_CONCURRENT_SCANS_PER_USER = "1"
+  STORAGE_DIR = "/data/storage"
+  SCAN_STORAGE_DIR = "/data/storage/scans"
+  EMAIL_OUTBOX_DIR = "/data/storage/outbox"
+  EMAIL_BACKEND = "brevo"
+  VISION_ENABLED = "false"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "requests"
+    hard_limit = 25
+    soft_limit = 20
+
+  [[http_service.checks]]
+    grace_period = "60s"
+    interval = "30s"
+    method = "GET"
+    timeout = "10s"
+    path = "/health"
+
+[[vm]]
+  memory = "1gb"
+  cpu_kind = "shared"
+  cpus = 1

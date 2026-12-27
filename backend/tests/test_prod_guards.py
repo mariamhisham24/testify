@@ -164,6 +164,7 @@ def _prod_settings(**overrides):
         BREVO_API_KEY="placeholder-not-a-real-key",
         EMAIL_FROM="sender@example.com",
         ALLOW_LOCAL_TARGETS=False,
+        CREDENTIALS_ENCRYPTION_KEY="test-encryption-key-present",
     )
     base.update(overrides)
     return Settings(**base)
@@ -184,6 +185,7 @@ def test_production_config_accepts_real_values():
         {"ALLOW_LOCAL_TARGETS": True},
         {"EMAIL_BACKEND": "outbox"},
         {"BREVO_API_KEY": ""},
+        {"CREDENTIALS_ENCRYPTION_KEY": ""},
         {"DATABASE_URL": ""},
     ],
 )

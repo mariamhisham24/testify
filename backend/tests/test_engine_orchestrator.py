@@ -386,3 +386,12 @@ def test_replay_url_resolves_relative_path_same_origin():
     finding = _replay_finding(page_url="/checkout")
     assert replay_url_for_finding(
         finding, "http://localhost:3001/") == "http://localhost:3001/checkout"
+
+
+def test_unavailable_credentials_limit_public_scan():
+    outcome, _ = run_fake_scan(credentials_unavailable=True)
+    assert outcome.coverage["level"] == "limited"
+    assert outcome.coverage["blocked_reason"] == "credentials_unavailable"
+    assert outcome.coverage["authenticated"] is False
+    assert outcome.coverage["login_failed"]
+    assert outcome.pages_visited

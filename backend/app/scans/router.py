@@ -41,6 +41,8 @@ def create_scan(
         "status": scan.status,
         "target_url": scan.target_url,
         "mode": scan.mode,
+        # Per-scan PRD metadata (never the text itself).
+        "prd": service.prd_metadata(scan),
         "created_at": scan.created_at.isoformat() if scan.created_at else None,
     }
 

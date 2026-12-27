@@ -7,7 +7,7 @@
  * nothing uploads until the button is pressed.
  */
 
-import { useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ApiError, ragApi, type RagUploadResult } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { btnGhost, btnPrimary, cardCls, inputCls, labelCls } from "./ui";
@@ -33,7 +33,7 @@ function indexedCount(res: RagUploadResult | null): number | null {
   return null;
 }
 
-export function YourDocsSection() {
+export function YourDocsSection({ onPending }: { onPending?: (value: boolean) => void } = {}) {
   const { t, fmtNum } = useI18n();
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
@@ -42,6 +42,10 @@ export function YourDocsSection() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    onPending?.(busy || Boolean(content.trim()));
+  }, [busy, content, onPending]);
 
   function resetMessages() {
     setError(null);
@@ -63,10 +67,13 @@ export function YourDocsSection() {
     }
     let text: string;
     try {
+      setBusy(true);
       text = await file.text();
     } catch {
       setError(t("docs.err.read"));
       return;
+    } finally {
+      setBusy(false);
     }
     if (!text.trim()) {
       setError(t("docs.err.empty"));
@@ -123,7 +130,12 @@ export function YourDocsSection() {
   }
 
   return (
-    <section className={`${cardCls} p-6`}>
+    <section className={onPending ? "mt-4 border-t border-border pt-4" : `${cardCls} p-6`}
+      onKeyDown={(event) => {
+        if (onPending && event.key === "Enter" && event.target instanceof HTMLInputElement && event.target.type === "text") {
+          event.preventDefault();
+        }
+      }}>
       <h2 className="text-base font-semibold text-fg">{t("docs.title")}</h2>
       <p className="mt-1.5 text-sm leading-relaxed text-muted">{t("docs.sub")}</p>
 

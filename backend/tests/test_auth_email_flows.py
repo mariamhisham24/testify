@@ -341,7 +341,11 @@ def test_brevo_failure_reports_status_without_secret_or_link(monkeypatch):
 
 
 def test_production_requires_brevo_or_smtp_sender():
+    from app.security.credentials import generate_key
+
+    # Isolate the email validation from the independent production key check.
     base = dict(
+        CREDENTIALS_ENCRYPTION_KEY=generate_key(),
         _env_file=None,
         ENVIRONMENT="production",
         JWT_SECRET="x" * 40,

@@ -21,6 +21,137 @@ import { useI18n } from "@/lib/i18n";
 const HOSTNAME_RE =
   /^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i;
 
+function TestAccountForm({
+  domain,
+  onChanged,
+}: {
+  domain: Domain;
+  onChanged: (notice: string) => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [loginUrl, setLoginUrl] = useState(domain.test_account_login_url ?? "");
+  const [busy, setBusy] = useState<"save" | "remove" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSave(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setBusy("save");
+    try {
+      await domainsApi.saveTestAccount(domain.id, {
+        username: username.trim(),
+        password,
+        login_url: loginUrl.trim() || undefined,
+      });
+      setUsername("");
+      setPassword("");
+      await onChanged(t("domains.testAccount.saveOk"));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t("common.error"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onRemove() {
+    setError(null);
+    setBusy("remove");
+    try {
+      await domainsApi.removeTestAccount(domain.id);
+      await onChanged(t("domains.testAccount.removeOk"));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t("common.error"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="mt-5 border-t border-border pt-5">
+      <h3 className="text-sm font-semibold text-fg">
+        {t("domains.testAccount.title")}
+      </h3>
+      <p className="mt-1 text-sm leading-relaxed text-muted">
+        {domain.has_test_account
+          ? t("domains.testAccount.saved")
+          : t("domains.testAccount.sub")}
+      </p>
+      {error && (
+        <div className="mt-3">
+          <ErrorBox message={error} />
+        </div>
+      )}
+      <form onSubmit={onSave} className="mt-4 grid gap-3 sm:grid-cols-2" noValidate>
+        <div>
+          <label htmlFor={`ta-user-${domain.id}`} className={labelCls}>
+            {t("domains.testAccount.username")}
+          </label>
+          <input
+            id={`ta-user-${domain.id}`}
+            dir="ltr"
+            autoComplete="off"
+            className={`${inputCls} mt-1.5 text-start`}
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            required
+          />
+        </div>
+        <div>
+          <label htmlFor={`ta-pass-${domain.id}`} className={labelCls}>
+            {t("domains.testAccount.password")}
+          </label>
+          <input
+            id={`ta-pass-${domain.id}`}
+            dir="ltr"
+            type="password"
+            autoComplete="new-password"
+            className={`${inputCls} mt-1.5 text-start`}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <label htmlFor={`ta-url-${domain.id}`} className={labelCls}>
+            {t("domains.testAccount.loginUrl")}
+          </label>
+          <input
+            id={`ta-url-${domain.id}`}
+            dir="ltr"
+            autoComplete="off"
+            spellCheck={false}
+            className={`${inputCls} mt-1.5 text-start font-mono text-[13px]`}
+            placeholder={t("domains.testAccount.loginUrl.placeholder")}
+            value={loginUrl}
+            onChange={(e) => setLoginUrl(e.target.value)}
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+          <button type="submit" disabled={busy !== null} className={btnSmall}>
+            {busy === "save"
+              ? t("domains.testAccount.saving")
+              : t("domains.testAccount.save")}
+          </button>
+          {domain.has_test_account && (
+            <button
+              type="button"
+              disabled={busy !== null}
+              className={`${btnGhost} !px-3.5 !py-2`}
+              onClick={onRemove}
+            >
+              {busy === "remove"
+                ? t("domains.testAccount.removing")
+                : t("domains.testAccount.remove")}
+            </button>
+          )}
+        </div>
+      </form>
+    </div>
+  );
+}
+
 function DomainsInner() {
   const { t, fmtDate } = useI18n();
   const [domains, setDomains] = useState<Domain[] | null>(null);
@@ -170,6 +301,16 @@ function DomainsInner() {
                 </button>
               )}
             </div>
+
+            {domain.is_verified && (
+              <TestAccountForm
+                domain={domain}
+                onChanged={async (message) => {
+                  setNotice(message);
+                  await load();
+                }}
+              />
+            )}
 
             {!domain.is_verified && (
               <div className="mt-5 space-y-4 border-t border-border pt-5">

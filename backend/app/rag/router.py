@@ -1,5 +1,8 @@
+import re
+from urllib.parse import urlsplit
+
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -18,18 +21,62 @@ PLATFORM_NAMESPACES = ("standards", "fixes")
 MAX_UPLOAD_CHARS = 200_000
 
 
+_HOSTNAME_RE = re.compile(
+    r"^(localhost|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+    r"(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+)$")
+
+
+def normalize_prd_hostname(value: str | None) -> str | None:
+    """One hostname a saved PRD belongs to, or None.
+
+    Accepts ``example.com`` or ``https://example.com/...`` and
+    keeps only the host. A PRD saved without a hostname is stored
+    untied and is never used for any scan — documents must not be
+    reused across websites. The per-scan path (prd_text in scan
+    creation) needs no hostname from the client at all: the
+    server ties it to the validated target.
+    """
+    if value is None:
+        return None
+    raw = value.strip().lower()
+    if not raw:
+        return None
+    if "://" in raw:
+        raw = urlsplit(raw).hostname or ""
+    raw = raw.rstrip(".")
+    if len(raw) > 253 or not _HOSTNAME_RE.match(raw):
+        raise ValueError("hostname must be a domain like example.com")
+    return raw
+
+
 class RagUploadRequest(BaseModel):
     title: str = Field(min_length=2, max_length=255)
     source: str = Field(default="uploaded-prd", max_length=255)
     content: str = Field(min_length=10, max_length=MAX_UPLOAD_CHARS)
     # Users only ever write into their own PRD namespace.
     namespace: str = Field(default="prd", pattern="^prd$")
+    # The one website this document belongs to. Without it the
+    # document is stored but never applied to a scan.
+    hostname: str | None = Field(default=None, max_length=253)
+
+    @field_validator("hostname")
+    @classmethod
+    def _hostname_valid(cls, value: str | None) -> str | None:
+        return normalize_prd_hostname(value)
 
 
 class RagSearchRequest(BaseModel):
     query: str = Field(min_length=2, max_length=2_000)
     namespace: str | None = Field(default=None, pattern="^(prd|standards|fixes)$")
     top_k: int = Field(default=4, ge=1, le=12)
+    # When given, the user's PRD chunks are limited to documents
+    # saved for this hostname (platform knowledge unaffected).
+    hostname: str | None = Field(default=None, max_length=253)
+
+    @field_validator("hostname")
+    @classmethod
+    def _hostname_valid(cls, value: str | None) -> str | None:
+        return normalize_prd_hostname(value)
 
 
 @router.post("/seed")
@@ -60,6 +107,7 @@ def upload_document(
             RagDocument(
                 user_id=current_user.id,
                 namespace="prd",
+                hostname=payload.hostname,
                 title=f"{payload.title} (part {idx + 1})" if len(chunks) > 1 else payload.title,
                 source=payload.source,
                 content=chunk,
@@ -67,7 +115,13 @@ def upload_document(
             )
         )
     db.commit()
-    return {"ok": True, "chunks_indexed": len(chunks)}
+    return {
+        "ok": True,
+        "chunks_indexed": len(chunks),
+        "hostname": payload.hostname,
+        # Honest state: untied documents are not applied to scans.
+        "applied_to_scans": payload.hostname is not None,
+    }
 
 
 @router.post("/search")
@@ -95,6 +149,11 @@ def search_rag(
     )
     if payload.namespace:
         stmt = stmt.where(RagDocument.namespace == payload.namespace)
+    if payload.hostname:
+        stmt = stmt.where(or_(
+            RagDocument.namespace.in_(PLATFORM_NAMESPACES),
+            RagDocument.hostname == payload.hostname,
+        ))
     stmt = stmt.order_by("distance").limit(payload.top_k)
 
     rows = db.execute(stmt).all()

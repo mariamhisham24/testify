@@ -59,3 +59,44 @@ async def verify_domain(
         "is_verified": domain.is_verified,
         "verified_at": domain.verified_at.isoformat() if domain.verified_at else None,
     }
+
+
+class TestAccountRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(min_length=1, max_length=255)
+    password: str = Field(min_length=1, max_length=512)
+    login_url: str | None = Field(default=None, max_length=2048)
+
+
+@router.put("/{domain_id}/test-account")
+def save_test_account(
+    domain_id: str,
+    payload: TestAccountRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    """Save a throwaway test account (verified domains only).
+
+    The response carries state only — the credentials are never
+    returned after save, here or anywhere else.
+    """
+    domain = service.save_test_account(
+        db,
+        current_user,
+        domain_id,
+        username=payload.username,
+        password=payload.password,
+        login_url=payload.login_url,
+    )
+    return service.serialize_domain(domain)
+
+
+@router.delete("/{domain_id}/test-account")
+def remove_test_account(
+    domain_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    domain = service.remove_test_account(db, current_user, domain_id)
+    return service.serialize_domain(domain)

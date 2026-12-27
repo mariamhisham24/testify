@@ -133,8 +133,19 @@ def issue_labels(finding: dict[str, Any]) -> list[str]:
 def _evidence_lines(finding: dict[str, Any]) -> list[str]:
     evidence = finding.get("evidence") or {}
     lines = []
+    chunk = evidence.get("citation_chunk")
+    if isinstance(chunk, dict) and (chunk.get("title")
+                                    or chunk.get("source")):
+        cited = " — ".join(
+            str(chunk[k]) for k in ("source", "title") if chunk.get(k))
+        lines.append(f"- `cited`: {cited}")
     for key, value in list(evidence.items())[:16]:
-        if key in ("bbox", "bboxes", "page_url"):
+        if key in ("bbox", "bboxes", "page_url", "citation_chunk",
+                   "citation_score", "citation_source",
+                   "knowledge_pack", "matched_terms", "retrieval",
+                   "vector_score", "keyword_score", "bm25_score",
+                   "hybrid_score", "query_rewritten", "embedding",
+                   "distance", "namespace", "user_id"):
             continue
         rendered = json.dumps(value, ensure_ascii=False) if not isinstance(value, str) else value
         lines.append(f"- `{key}`: {rendered[:300]}")
@@ -204,6 +215,9 @@ def combined_issues_markdown(report: dict[str, Any]) -> str:
         f"(by severity: {counts.get('by_severity', {})})",
         "- Health reflects functional checks on audited pages only.",
     ]
+    lang = "ar" if report.get("lang") == "ar" else "en"
+    for check in report.get("mode_checks") or []:
+        header.append(f"- **{check['label'][lang]}** — {check['reason'][lang]}")
     for outcome in report.get("persona_outcomes") or []:
         if not isinstance(outcome, dict):
             continue
@@ -257,10 +271,47 @@ def combined_issues_markdown(report: dict[str, Any]) -> str:
     return "\n".join(header + body)
 
 
+# Internal retrieval metadata that old scans stored inside
+# evidence. It is not customer data: scores, matched terms and
+# retrieval method must not leave in a JSON export, wherever in
+# the structure they hide. citation_chunk keeps only its human
+# identity ({title, source}).
+_INTERNAL_RETRIEVAL_KEYS = frozenset({
+    "citation_score", "vector_score", "keyword_score",
+    "bm25_score", "hybrid_score", "matched_terms", "retrieval",
+    "query_rewritten", "knowledge_pack", "embedding", "distance",
+    "namespace", "user_id",
+})
+
+
+def strip_internal_retrieval(value: Any) -> Any:
+    """Recursively drop internal retrieval metadata (old scans)."""
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for key, item in value.items():
+            if key in _INTERNAL_RETRIEVAL_KEYS:
+                continue
+            if key == "citation_chunk" and isinstance(item, dict):
+                chunk = {
+                    part: str(item[part])[:200]
+                    for part in ("title", "source") if item.get(part)
+                }
+                if chunk:
+                    out[key] = chunk
+                continue
+            out[key] = strip_internal_retrieval(item)
+        return out
+    if isinstance(value, list):
+        return [strip_internal_retrieval(item) for item in value]
+    return value
+
+
 def json_export(report: dict[str, Any]) -> dict[str, Any]:
     """Full scan outcome as JSON-safe dict (screenshot paths kept as
-    file names only — server paths are not customer data)."""
-    exported = json.loads(json.dumps(report, ensure_ascii=False, default=str))
+    file names only — server paths are not customer data, and
+    internal retrieval metadata from old scans is stripped)."""
+    exported = strip_internal_retrieval(
+        json.loads(json.dumps(report, ensure_ascii=False, default=str)))
     for finding in exported.get("findings") or []:
         for key in ("screenshot_path", "annotated_screenshot_path"):
             value = finding.get(key)
@@ -302,7 +353,6 @@ def sarif_export(report: dict[str, Any]) -> dict[str, Any]:
                 "properties": {
                     "tags": ["testify", str(finding.get("persona") or ""),
                              str(finding.get("category") or "")],
-                    "knowledge_pack": evidence.get("knowledge_pack"),
                 },
             }
         steps = finding.get("repro_steps") or []

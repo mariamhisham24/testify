@@ -177,6 +177,7 @@ class PageHandle:
     console: list[ConsoleRecord] = field(default_factory=list)
     dialogs_seen: int = 0
     _closed: bool = False
+    private: bool = False
     # Deterministic network-fault injection (flaky-network persona):
     # while armed, the route layer aborts matching resource types.
     # This exists because context.set_offline() proved unreliable in
@@ -287,7 +288,7 @@ class PageHandle:
         findings — only the path does. Never raises: evidence is
         best-effort, the finding itself must survive.
         """
-        if self.runner.storage_dir is None:
+        if self.private or self.runner.storage_dir is None:
             return None
         safe = re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-") or "shot"
         try:
@@ -371,6 +372,22 @@ class PageHandle:
             pass
 
 
+@dataclass
+class RequestBudget:
+    """Shared by all browser contexts and replays of one scan on one event loop."""
+    limit: int
+    used: int = 0
+    exceeded: bool = False
+
+    def take(self) -> bool:
+        # No await between checking and reserving a slot.
+        if self.used >= self.limit:
+            self.exceeded = True
+            return False
+        self.used += 1
+        return True
+
+
 class BrowserRunner:
     """Owns one Chromium instance for a scan; contexts are per-run.
 
@@ -391,6 +408,7 @@ class BrowserRunner:
         resolver: Resolver | None = None,
         headless: bool = True,
         executable_path: str | None = None,
+        storage_state: dict[str, Any] | None = None,
     ) -> None:
         # executable_path: server-configured system Chromium (e.g. a
         # container image shipping Chrome) instead of Playwright's
@@ -403,10 +421,14 @@ class BrowserRunner:
         self._resolver = resolver
         self._headless = headless
         self._executable_path = executable_path
+        # Authenticated session (test-account login) shared by every
+        # context this runner opens, so personas and Verified 2/2
+        # replays audit behind the login. In-memory only, per scan.
+        self.storage_state = storage_state
         self._playwright: Any = None
         self._browser: Any = None
         self._request_count = 0
-        self.budget_exceeded = False
+        self.budget = RequestBudget(policy.max_requests_per_scan)
         # Open pages, newest last — live view captures the newest.
         self.active_handles: list[PageHandle] = []
         # (scheme, hostname, port) -> validated target or error detail.
@@ -511,33 +533,40 @@ class BrowserRunner:
         return True, ""
 
     def _spend_request_budget(self) -> bool:
-        self._request_count += 1
-        if self._request_count > self.policy.max_requests_per_scan:
-            self.budget_exceeded = True
+        if not self.budget.take():
             return False
+        self._request_count += 1
         return True
+
+    @property
+    def budget_exceeded(self) -> bool:
+        return self.budget.exceeded
 
     @property
     def request_count(self) -> int:
         return self._request_count
 
     # -- pages ------------------------------------------------------------
-    async def new_page(self, viewport: Viewport) -> PageHandle:
-        """Fresh isolated context (no cookies/storage shared) + page."""
+    async def new_page(self, viewport: Viewport, *, private: bool = False) -> PageHandle:
+        """Fresh context + page. Isolated, except the scan's
+        authenticated test-account session when one was established."""
         await self.start()
         context = await self._browser.new_context(
             viewport={"width": viewport.width, "height": viewport.height},
             service_workers="block",
             ignore_https_errors=False,
             bypass_csp=False,
+            storage_state=self.storage_state,
         )
         context.set_default_timeout(self.config.page_timeout_ms)
         context.set_default_navigation_timeout(self.config.page_timeout_ms)
         page = await context.new_page()
         handle = PageHandle(runner=self, context=context, page=page,
-                            viewport=viewport)
-        self.active_handles.append(handle)
-        self._wire_capture(handle)
+                            viewport=viewport, private=private)
+        # Login pages must never enter the live frame pool, even for one tick.
+        if not private:
+            self.active_handles.append(handle)
+            self._wire_capture(handle)
         await context.route(
             "**/*",
             lambda route, request=None: self._handle_route(handle, route),

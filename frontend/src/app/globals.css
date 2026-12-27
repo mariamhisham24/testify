@@ -308,6 +308,11 @@ input:-webkit-autofill {
   animation: page-in 0.4s ease-out both;
 }
 
+/* PRD source quotes: accent rule, no motion needed. */
+blockquote {
+  text-wrap: pretty;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pulse-dot, .rise, .badge-live,
   .row-in, .bar-grow, .skeleton, .progress-stripes, .persona-dot,

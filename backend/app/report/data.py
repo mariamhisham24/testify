@@ -19,6 +19,9 @@ list and are never merged in.
 
 from __future__ import annotations
 
+from app.engine.scope import scope_rows
+from app.report import i18n
+
 import re
 from collections import Counter, defaultdict, deque
 from datetime import datetime, timezone
@@ -33,6 +36,16 @@ _SECRET_KEY_RE = re.compile(
 _URL_RE = re.compile(r"https?://[^\s\"'<>]+")
 _MAX_STR = 600
 _MAX_EVIDENCE_ITEMS = 24
+# Internal retrieval metadata. Old scans stored these inside
+# evidence (scores, matched terms, method, chunk internals); they
+# are not customer evidence and must never reach a report, PDF,
+# or JSON export. citation_chunk survives only as {title, source}
+# — the human citation identity.
+INTERNAL_RETRIEVAL_KEYS = frozenset({
+    "citation_score", "vector_score", "keyword_score",
+    "bm25_score", "hybrid_score", "matched_terms", "retrieval",
+    "query_rewritten", "knowledge_pack", "embedding", "distance",
+})
 
 
 def sanitize_url(value: Any) -> str | None:
@@ -63,6 +76,16 @@ def sanitize_evidence(value: Any, *, depth: int = 0,
         out: dict[str, Any] = {}
         for key, item in list(value.items())[:_MAX_EVIDENCE_ITEMS]:
             key = str(key)[:80]
+            if key in INTERNAL_RETRIEVAL_KEYS:
+                continue
+            if key == "citation_chunk" and isinstance(item, dict):
+                chunk = {
+                    part: _sanitize_text(str(item[part]))[:200]
+                    for part in ("title", "source") if item.get(part)
+                }
+                if chunk:
+                    out[key] = chunk
+                continue
             if _SECRET_KEY_RE.search(key):
                 out[key] = "[redacted]"
                 continue
@@ -88,6 +111,8 @@ def _finding_view(raw: dict[str, Any]) -> dict[str, Any]:
         "id": raw.get("id"),
         "persona": str(raw.get("persona") or "unknown"),
         "title": _sanitize_text(str(raw.get("title") or "Untitled finding")),
+        "title_ar": i18n.translate_finding_title(_sanitize_text(str(raw.get("title") or ""))),
+        "category_ar": i18n.category_label("ar", raw.get("category") or "functional"),
         "severity": str(raw.get("severity") or "medium").lower(),
         "category": str(raw.get("category") or "functional"),
         "viewport": str(raw.get("viewport") or "1440px"),
@@ -178,6 +203,7 @@ def _persona_outcomes_view(raw: Any) -> list[dict[str, Any]]:
             "pages_count": item.get("pages_count"),
             "candidate_findings": item.get("candidate_findings"),
             "verified_findings": item.get("verified_findings"),
+            "reason_ar": i18n.persona_reason_ar(_sanitize_text(str(item.get("reason") or ""))),
             "reason": (_sanitize_text(str(item["reason"]))
                        if item.get("reason") else None),
         })
@@ -188,6 +214,7 @@ def _load_view(load: dict[str, Any] | None, scan: Any = None) -> dict[str, Any] 
     if load:
         return {
             "verdict": load.get("verdict"),
+            "verdict_ar": i18n.load_verdict_ar(load.get("verdict")),
             "breaking_point_vus": load.get("breaking_point_vus"),
             "crossed_threshold": load.get("crossed_threshold"),
             "p95_latency_ms": load.get(
@@ -257,17 +284,26 @@ def _requirement_coverage_view(raw: Any) -> dict[str, Any] | None:
             "id": _sanitize_text(str(item.get("id") or ""))[:16],
             "text": _sanitize_text(str(item.get("text") or ""))[:400],
             "kind": str(item.get("kind") or "functional")[:32],
+            # Exact quote from the customer's PRD that this
+            # criterion came from — stored at extraction, kept
+            # through scan results and report data.
+            "source_quote": _sanitize_text(
+                str(item.get("source_quote") or ""))[:400],
             "status": status,
             "check": _sanitize_text(str(item.get("check") or ""))[:120]
                      or None,
             "evidence": _sanitize_text(
                 str(item.get("evidence") or ""))[:400],
+            "finding_title": (
+                _sanitize_text(str(item["finding_title"]))[:300]
+                if item.get("finding_title") else None),
         })
     if not criteria:
         return None
     counts = raw.get("counts") if isinstance(raw.get("counts"), dict) else {}
     extraction = raw.get("extraction") if isinstance(
         raw.get("extraction"), dict) else {}
+    prd = raw.get("prd") if isinstance(raw.get("prd"), dict) else {}
     return {
         "criteria": criteria,
         "counts": {
@@ -277,6 +313,20 @@ def _requirement_coverage_view(raw: Any) -> dict[str, Any] | None:
         },
         "total": len(criteria),
         "extraction_method": str(extraction.get("method") or "")[:64],
+        # Which document judged this site (metadata only).
+        "prd": (
+            {
+                "title": (_sanitize_text(str(prd["title"]))[:255]
+                          if prd.get("title") else None),
+                "hostname": (str(prd["hostname"])[:255]
+                             if prd.get("hostname") else None),
+                "chars": prd.get("chars"),
+                "source": prd.get("source")
+                if prd.get("source") in ("per_scan", "saved_for_domain")
+                else None,
+            }
+            if prd else None
+        ),
     }
 
 
@@ -293,6 +343,7 @@ def _triage_view(raw: Any) -> dict[str, Any] | None:
             "severity": str(item.get("severity") or "")[:16],
             "root_cause_hypothesis": _sanitize_text(
                 str(item.get("root_cause_hypothesis") or ""))[:500],
+            "user_impact_ar": i18n.user_impact_ar(str(item.get("user_impact") or "")),
             "user_impact": _sanitize_text(
                 str(item.get("user_impact") or ""))[:500],
             "fix_guidance": _sanitize_text(
@@ -319,8 +370,16 @@ def report_from_outcome(
         _finding_view(f.model_dump(mode="json"))
         for f in outcome.verified_findings
     ])
+    coverage = getattr(outcome, "coverage", None)
     load = None
     if load_section:
+        # The benchmark runs load separately. Reflect it in the combined
+        # report without rewriting the browser-only scan's evidence.
+        if isinstance(coverage, dict) and isinstance(coverage.get("mode_checks"), dict):
+            checks = dict(coverage["mode_checks"])
+            checks["load"] = ("stopped" if load_section.get("aborted") else "ran"
+                              ) if load_section.get("total_requests") else "unknown"
+            coverage = {**coverage, "mode_checks": checks}
         load = _load_view(load_section)
         # Benchmark load runs after the scan; fold its headline
         # numbers in so the cover tells the whole story.
@@ -342,6 +401,7 @@ def report_from_outcome(
         "scan_id": None,
         "target_url": sanitize_url(outcome.target_url),
         "mode": outcome.mode,
+        "internal_test": getattr(outcome, "is_local_demo", False) is True,
         "status": outcome.status,
         "generated_at": (generated_at or datetime.now(timezone.utc)).isoformat(),
         "health_score": outcome.health_score,
@@ -356,6 +416,7 @@ def report_from_outcome(
         "candidates_found": outcome.candidates_found,
         "candidate_instances": getattr(
             outcome, "candidate_instances", None),
+        "mode_checks": scope_rows(coverage),
         "persona_outcomes": _persona_outcomes_view(
             getattr(outcome, "persona_outcomes", None)),
         "discarded_count": len(outcome.discarded),
@@ -452,6 +513,7 @@ def report_from_scan(scan: Any) -> dict[str, Any]:
         "scan_id": scan.id,
         "target_url": sanitize_url(scan.target_url),
         "mode": scan.mode,
+        "internal_test": outcome_entry.get("is_local_demo") is True,
         "status": scan.status,
         "generated_at": (generated.isoformat() if generated
                          else datetime.now(timezone.utc).isoformat()),
@@ -467,6 +529,7 @@ def report_from_scan(scan: Any) -> dict[str, Any]:
         "request_count": outcome_entry.get("request_count"),
         "candidates_found": outcome_entry.get("candidates_found"),
         "candidate_instances": outcome_entry.get("candidate_instances"),
+        "mode_checks": scope_rows(outcome_entry.get("coverage")),
         "persona_outcomes": _persona_outcomes_view(
             outcome_entry.get("persona_outcomes")),
         "discarded_count": outcome_entry.get("discarded_count"),
@@ -474,6 +537,19 @@ def report_from_scan(scan: Any) -> dict[str, Any]:
         "findings": findings,
         "counts": _counts(findings),
         "unverified_suggestions": _suggestions_view(suggestions),
+        # Per-scan PRD metadata (never the text); None for scans
+        # created without one / before per-scan PRDs existed.
+        "prd": (
+            {
+                "provided": True,
+                "title": getattr(scan, "prd_title", None),
+                "hostname": getattr(scan, "prd_hostname", None),
+                "chars": len(getattr(scan, "prd_text")),
+                "source": "per_scan",
+            }
+            if getattr(scan, "prd_text", None)
+            else None
+        ),
         "requirement_coverage": _requirement_coverage_view(
             requirement_coverage),
         "triage": _triage_view(triage),

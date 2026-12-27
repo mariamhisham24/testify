@@ -49,6 +49,14 @@ class Domain(Base):
     verification_method: Mapped[str] = mapped_column(String(32), default="well_known")
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Optional throwaway test account for authenticated scans of
+    # this verified domain. Stored ONLY as a Fernet-encrypted blob
+    # (app.security.credentials); username/password are never kept
+    # in plaintext columns and never returned by the API.
+    test_account_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
+    test_account_login_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    test_account_saved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     user: Mapped["User"] = relationship(back_populates="domains")
@@ -74,6 +82,16 @@ class Scan(Base):
     # conditional UPDATE on this flag is the idempotency claim.
     credit_refunded: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", nullable=False)
+    # Per-scan PRD (paste/upload text supplied at scan creation),
+    # tied to this scan's target hostname. Requirement coverage
+    # reads ONLY this text (or a saved PRD for the same hostname);
+    # a document uploaded for another site is never reused here.
+    # The text itself is never echoed by the API/report — only
+    # title/hostname/size metadata and extracted criteria quotes.
+    prd_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    prd_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    prd_hostname: Mapped[str | None] = mapped_column(
+        String(255), index=True, nullable=True)
     trace_logs: Mapped[list] = mapped_column(JSONB, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -110,6 +128,12 @@ class RagDocument(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
     namespace: Mapped[str] = mapped_column(String(32), index=True, nullable=False)  # standards | fixes | prd
+    # For user PRD chunks: the one hostname this document belongs
+    # to. NULL (legacy uploads, platform knowledge) means "not
+    # tied to a site" and such PRD chunks are never used for a
+    # scan — one global document must not leak across websites.
+    hostname: Mapped[str | None] = mapped_column(
+        String(255), index=True, nullable=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     source: Mapped[str] = mapped_column(String(255), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)

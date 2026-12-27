@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useSyncExternalStore, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Coverage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useI18n, type TKey } from "@/lib/i18n";
@@ -248,6 +248,7 @@ export function CountUp({
   return <>{format ? format(shown) : fmtNum(shown)}</>;
 }
 
+/** All seven checks: 5 adversarial robots + UX audit + security audit. */
 export const PERSONAS = [
   "double_clicker",
   "rtl_breaker",
@@ -255,6 +256,7 @@ export const PERSONAS = [
   "input_fuzzer",
   "impatient_nav",
   "ux_auditor",
+  "security_auditor",
 ] as const;
 
 export function personaLabel(persona: string, t: (k: TKey) => string): string {
@@ -316,7 +318,7 @@ export function ScoreCard({
           <span className="tnum text-fg">
             {score === null ? "—" : <CountUp value={Math.round(score)} />}
           </span>
-          {" / 100"}
+          {" /"}{fmtNum(100)}
         </p>
       </div>
     </div>
@@ -333,15 +335,18 @@ export function ScoreCard({
  * variant so the correct one shows before hydration.
  */
 function ThemeToggle() {
+  const { lang } = useI18n();
   const { theme, toggleTheme } = useTheme();
   const dark = theme === "dark";
+  const hint = lang === "ar" ? (dark ? "الوضع الفاتح" : "الوضع الداكن")
+    : (dark ? "Switch to light mode" : "Switch to dark mode");
   return (
     <button
       type="button"
       onClick={toggleTheme}
       aria-pressed={dark}
-      aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
-      title={dark ? "Switch to light mode" : "Switch to dark mode"}
+      aria-label={hint}
+      title={hint}
       className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border bg-surface text-muted transition hover:bg-raised hover:text-fg"
     >
       {/* Moon: shown in light mode (tap for dark) */}
@@ -381,7 +386,14 @@ function LangToggle() {
   );
 }
 
+// This boundary can hydrate after auth, theme and locale have already changed.
+const subscribeOnce = () => () => {};
 export function Header() {
+  const ready = useSyncExternalStore(subscribeOnce, () => true, () => false);
+  return ready ? <Navigation /> : <div aria-hidden className="h-20 border-b border-border bg-bg" />;
+}
+
+function Navigation() {
   const { t, fmtNum } = useI18n();
   const { user, signOut } = useAuth();
   const router = useRouter();
@@ -394,16 +406,18 @@ export function Header() {
     { href: "/settings", label: t("nav.settings") },
   ];
   const landingLinks: Array<{ href: string; label: string }> = [
+    { href: "/#modes", label: t("nav.modes") },
     { href: "/#how", label: t("nav.how") },
-    { href: "/#safety", label: t("nav.safety") },
+    { href: "/#prd", label: t("nav.prd") },
+    { href: "/#report", label: t("nav.report") },
     { href: "/#beta", label: t("nav.beta") },
   ];
 
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-bg/85 backdrop-blur">
-      <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-3 px-4 sm:px-6">
+      <div className="mx-auto flex h-20 w-full max-w-6xl items-center gap-3 px-4 sm:px-6">
         <Link href={user ? "/dashboard" : "/"} className="shrink-0" aria-label="Testify">
-          <TestifyLogo height={42} priority />
+          <TestifyLogo height={58} priority />
         </Link>
         <nav className="ms-4 hidden items-center gap-1 md:flex" aria-label="Primary">
           {(user ? appLinks : landingLinks).map((link) => {
@@ -436,7 +450,7 @@ export function Header() {
                 </span>
                 {user.credits_remaining === 1 ? t("nav.credit") : t("nav.credits")}
               </span>
-              <Link href="/scans/new" className={`${btnPrimary} hidden !px-3.5 !py-2 sm:inline-flex`}>
+              <Link href="/scans/new" className={`${btnPrimary} max-sm:!hidden !px-3.5 !py-2`}>
                 {t("nav.newScan")}
               </Link>
               <button
@@ -467,14 +481,14 @@ export function Header() {
       </div>
       {user && (
         <nav
-          className="flex items-center gap-1 overflow-x-auto border-t border-border px-4 py-2 md:hidden"
+          className="grid grid-cols-4 items-stretch border-t border-border px-1 py-1 md:hidden"
           aria-label="Primary mobile"
         >
           {appLinks.map((link) => (
             <Link
               key={link.href}
               href={link.href}
-              className={`shrink-0 rounded-md px-3 py-1.5 text-sm ${pathname === link.href ? "bg-raised font-medium text-fg" : "text-muted"}`}
+              className={`flex min-w-0 items-center justify-center rounded-md px-0.5 py-2 text-center text-xs sm:text-sm ${pathname === link.href ? "bg-raised font-medium text-fg" : "text-muted"}`}
             >
               {link.label}
             </Link>
@@ -486,12 +500,12 @@ export function Header() {
 }
 
 export function Footer() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   return (
     <footer className="border-t border-border">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-10 sm:px-6 md:flex-row md:items-start md:justify-between">
         <div className="max-w-md">
-          <TestifyLogo height={56} />
+          <TestifyLogo height={76} />
           <p className="mt-3 text-sm leading-relaxed text-muted">{t("footer.tagline")}</p>
         </div>
         <div className="text-sm leading-relaxed text-muted">
@@ -505,7 +519,7 @@ export function Footer() {
             </Link>
           </p>
           <p className="mt-2 font-mono text-xs text-faint">
-            © {t("footer.rights")} · Verified 2/2
+            © {t("footer.rights")} · {lang === "ar" ? "تحققنا مرتين ٢/٢" : "Verified 2/2"}
           </p>
         </div>
       </div>

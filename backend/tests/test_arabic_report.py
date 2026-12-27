@@ -228,10 +228,10 @@ def test_breakdown_lines_localized_and_english_unchanged():
                        "cap": 60}}}}
     english = _breakdown_lines(breakdown)
     assert english == [
-        "Health −41.6 from functional (3 verified finding(s), "
+        "Health −41.6 from Functional (3 verified findings, "
         "diminishing returns, cap 60)"]
     arabic = _breakdown_lines(breakdown, lang="ar")
-    assert "الصحة" in arabic[0] and "41.6" in arabic[0]
+    assert "الصحة" in arabic[0] and "٤١٫٦" in arabic[0]
     assert "وظيفية" in arabic[0]
 
 
@@ -324,3 +324,19 @@ def test_router_accepts_lang_param():
     params = inspect.signature(download_report_pdf).parameters
     assert "lang" in params
     assert params["lang"].default == "en"
+
+
+def test_arabic_indic_digits_everywhere_in_chrome():
+    # 2026-12-27 decision: one number system in Arabic mode.
+    assert i18n.ar_digits("26/100 · 2/2 · 41.6 · 67%") == \
+        "٢٦/١٠٠ · ٢/٢ · ٤١٫٦ · ٦٧٪"
+    # Technical metric name and URLs stay Latin.
+    assert i18n.ar_digits("p95 812 https://example.com/2") == \
+        "p95 ٨١٢ https://example.com/2"
+    strings = i18n.strings_for("ar")
+    assert "٢/٢" in strings.t("footer")
+    assert i18n.mode_label("ar", "safe_live").startswith("Safe Live")
+    assert i18n.mode_label("en", "safe_live") == "Safe Live"
+    assert i18n.persona_label("en", "double_clicker") == \
+        "Double Clicker"
+    assert i18n.status_label("en", "completed") == "Completed"

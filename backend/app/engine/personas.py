@@ -84,6 +84,7 @@ class PersonaContext:
     # run_persona prepends these as repro step 0 on findings.
     gate_steps: list[str] = field(default_factory=list)
     gate_unpassed: bool = False
+    actions: set[str] = field(default_factory=set)
 
 
 @dataclass(frozen=True)
@@ -320,6 +321,7 @@ async def run_double_clicker(ctx: PersonaContext) -> PersonaResult:
         # immediately because page.url != snapshot.url — Apply Coupon
         # was never probed. Anchors/href controls leave the page;
         # double-submission is a button/form behaviour.
+        ctx.actions.update(("checked_double", "checked_submit", "checked_checkout"))
         submit_controls = []
         for el in snapshot.elements:
             if not el.visible or el.disabled:
@@ -372,7 +374,13 @@ async def run_double_clicker(ctx: PersonaContext) -> PersonaResult:
             url_before = handle.page.url
             try:
                 await _click(handle, el, double=True)
+                ctx.actions.update(("double", "submit"))
+                if classification.action_class is ActionClass.CHECKOUT:
+                    ctx.actions.add("checkout")
             except Exception as exc:
+                ctx.actions.update(("double_failed", "submit_failed"))
+                if classification.action_class is ActionClass.CHECKOUT:
+                    ctx.actions.add("checkout_failed")
                 errors.append(f"double-click on {el.selector} failed: {exc}"[:300])
                 _debug(debug, event="double_click_failed",
                        selector=el.selector, error=str(exc)[:200],
@@ -506,6 +514,7 @@ async def run_double_clicker(ctx: PersonaContext) -> PersonaResult:
                 entry["click_error"] = str(exc)[:200]
                 _debug(debug, **entry)
                 continue
+            ctx.actions.add("click")
             probed += 1
             entry["probed"] = True
             await handle.page.wait_for_timeout(900)
@@ -578,6 +587,7 @@ async def run_double_clicker(ctx: PersonaContext) -> PersonaResult:
                     await handle.page.locator(candidate).first.click(
                         timeout=3_000)
                     await handle.page.keyboard.press("Enter")
+                    ctx.actions.add("submit")
                     await handle.page.wait_for_timeout(1_100)
                 except Exception as exc:
                     _debug(debug, event="enter_probe_failed",
@@ -647,6 +657,7 @@ async def run_rtl_breaker(ctx: PersonaContext) -> PersonaResult:
                     errors.append(f"RTL toggle click failed: {exc}"[:300])
 
             for snapshot in snapshots:
+                ctx.actions.add("rtl")
                 for issue in analyze_snapshot(snapshot):
                     if issue.kind not in ("overflow", "rtl_dir",
                                           "bidi_number"):
@@ -875,6 +886,7 @@ async def run_flaky_network(ctx: PersonaContext) -> PersonaResult:
         offline_error = None
         try:
             await handle.set_offline(True)
+            ctx.actions.add("offline")
         except Exception as exc:  # fault injection still applies
             offline_error = str(exc)[:200]
         _debug(
@@ -1131,6 +1143,7 @@ async def run_input_fuzzer(ctx: PersonaContext) -> PersonaResult:
         except PolicyViolation as exc:
             return PersonaResult(persona=persona, errors=[f"restricted: {exc}"])
 
+        ctx.actions.add("checked_input")
         fuzzed = 0
         for fld in snapshot.fields:
             if fuzzed >= MAX_FIELDS_PER_PERSONA:
@@ -1148,8 +1161,10 @@ async def run_input_fuzzer(ctx: PersonaContext) -> PersonaResult:
                 await locator.dispatch_event("input")
                 await locator.dispatch_event("change")
             except Exception as exc:
+                ctx.actions.add("input_failed")
                 errors.append(f"could not fill {fld.selector}: {exc}"[:300])
                 continue
+            ctx.actions.add("input")
             fuzzed += 1
             await handle.page.wait_for_timeout(500)
             body = await _body_text(handle)
@@ -1270,6 +1285,7 @@ async def run_input_fuzzer(ctx: PersonaContext) -> PersonaResult:
             and classify_element(el).action_class is ActionClass.SUBMIT
         ]
         submitted = False
+        ctx.actions.add("checked_submit")
         for el in submit_controls[:1]:
             decision = decide_click(
                 classify_element(el), ctx.policy, fuzz_submit=True)
@@ -1283,7 +1299,9 @@ async def run_input_fuzzer(ctx: PersonaContext) -> PersonaResult:
             try:
                 await _click(handle, el)
                 submitted = True
+                ctx.actions.add("submit")
             except Exception as exc:
+                ctx.actions.add("submit_failed")
                 errors.append(f"fuzz submit failed: {exc}"[:300])
                 continue
             await handle.page.wait_for_timeout(1_500)
@@ -1497,6 +1515,7 @@ async def run_impatient_nav(ctx: PersonaContext) -> PersonaResult:
         ):
             try:
                 await coro_factory()
+                ctx.actions.add("nav")
             except Exception:
                 # No history entry / aborted navigation: impatient users
                 # do this constantly; it is not itself a finding.

@@ -207,6 +207,10 @@ def compute_coverage(
     *,
     discovery_capped: bool = False,
     queued_pages: int = 0,
+    authenticated: bool | None = None,
+    login_failed: bool = False,
+    credentials_unavailable: bool = False,
+    budget_exceeded: bool = False,
 ) -> dict[str, Any]:
     """Fold per-page facts into the scan-level coverage dict.
 
@@ -252,6 +256,18 @@ def compute_coverage(
             # The wall *is* the entry gate; name it plainly. Scores
             # are still withheld (blocked), never guessed.
             reason = "entry_gate"
+    elif credentials_unavailable:
+        level = "limited"
+        reason = "credentials_unavailable"
+    elif login_failed:
+        # A saved test account exists but login did not succeed:
+        # public pages were audited, pages behind the login were
+        # not. Limited, named plainly — never a silent full.
+        level = "limited"
+        reason = "login_failed"
+    elif budget_exceeded:
+        level = "limited"
+        reason = "request_budget"
     elif gate_unpassed:
         # We audited the gate page (static audit still runs), but the
         # site behind it was not reached: limited, not full, and the
@@ -295,6 +311,13 @@ def compute_coverage(
         "duplicate_pages": duplicate_pages,
         "discovery_capped": bool(discovery_capped),
         "queued_pages": int(queued_pages or 0),
+        # True: audited logged in with the saved test account.
+        # False: a test account was saved but login failed.
+        # None: no test account involved in this scan.
+        "authenticated": authenticated,
+        "login_failed": bool(login_failed or credentials_unavailable),
+        "credentials_unavailable": credentials_unavailable,
+        "budget_exceeded": budget_exceeded,
         "entry_gate": {
             "detected": any(p.entry_gate_detected for p in pages),
             "passed": (
@@ -340,6 +363,12 @@ _REASON_PLAIN = {
     "discovery_capped": (
         "the scan stopped at its page limit with more linked pages "
         "still queued, so the rest of the site was not checked"
+    ),
+    "request_budget": "the browser request limit was reached before all checks finished",
+    "credentials_unavailable": "the saved test account could not be read. Save it again to check private pages",
+    "login_failed": (
+        "the saved test account could not log in, so pages behind "
+        "the login were not checked — only public pages were"
     ),
 }
 

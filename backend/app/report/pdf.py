@@ -1,18 +1,19 @@
 """Professional PDF report (ReportLab Platypus, deterministic).
 
-Design (2026-12-26 redesign, replacing the first
-layout): an editorial print report in the product's own palette —
-paper ``#FAFAF8``, ink ``#16181D``, lime ``#B9F637`` as a fill
-accent, ``#3F6212`` for lime-as-text (frontend globals.css) — with
-the original logo, a plain-language verdict as the headline,
-score cards readable at a glance, a ranked fix-first list, and
-findings grouped by user impact with proof-of-concept evidence.
-No gradients, no glass, no bubbly cards: rules, whitespace and
-type hierarchy do the work.
+Design (2026-12-27 calm redesign): a quiet editorial report on
+paper white in ink and gray, with lime used once as the thin
+rule under the header. Page 1 holds only the verdict headline,
+one row of three plain numbers (Health, Clarity, Coverage) and
+the top-3 "Fix these first" list. Findings follow, one airy
+block each with proof steps, evidence, screenshot and fix.
+Score deductions, scan summary, load table, persona outcomes,
+requirement coverage and exports live in a "Details" appendix
+near the end. No score cards, bars, banners, severity pills or
+filled squares — rules, whitespace and type hierarchy only.
 
 The same design system renders right-to-left for Arabic
-(``report["lang"] == "ar"``): mirrored tables and bars,
-right-aligned type, fully localized chrome and finding titles
+(``report["lang"] == "ar"``): mirrored tables, right-aligned
+type, fully localized chrome and finding titles
 (see ``app/report/i18n.py``). Evidence/repro steps stay verbatim
 and are labelled as recorded in English.
 
@@ -41,7 +42,7 @@ from app.report import i18n
 from app.report.annotate import SEVERITY_COLORS, annotate_finding
 
 # Product palette (frontend globals.css, light theme).
-PAPER = "#FAFAF8"
+PAPER = "#FFFFFF"
 SURFACE = "#FFFFFF"
 RAISED = "#F2F3EF"
 INK = "#16181D"
@@ -92,6 +93,32 @@ _ARABIC_FONT_CANDIDATES = (
     (r"C:\Windows\Fonts\segoeui.ttf", r"C:\Windows\Fonts\segoeuib.ttf"),
 )
 _fonts_registered: dict[str, str | None] | None = None
+
+
+def _scope_groups(
+    checks: list[dict[str, Any]], lang: str,
+) -> list[tuple[str, list[str]]]:
+    """Compact scope table rows: checks grouped by outcome reason.
+
+    Twelve one-check rows repeated the same reason ("Ran at least
+    once" x7) and ate half a page. Grouping keeps every check
+    named and every reason honest in a handful of rows, in the
+    original check order within each group.
+    """
+    groups: dict[str, list[str]] = {}
+    order: list[str] = []
+    for check in checks:
+        if not isinstance(check, dict):
+            continue
+        label = (check.get("label") or {}).get(lang) or check.get("key")
+        reason = (check.get("reason") or {}).get(lang) or check.get("status")
+        if not label or not reason:
+            continue
+        if reason not in groups:
+            groups[reason] = []
+            order.append(reason)
+        groups[reason].append(str(label))
+    return [(reason, groups[reason]) for reason in order]
 
 
 def _covers(path: str, codepoints: tuple[int, ...]) -> bool:
@@ -598,15 +625,27 @@ def generate_report_pdf(
     storage_root: str | Path | None = None,
     annotate_dir: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Build the PDF; return {path, pages, size_bytes, annotated}."""
-    from reportlab.lib.colors import HexColor, white
-    from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
+    """Build the PDF; return {path, pages, size_bytes, annotated}.
+
+    Calm editorial layout (2026-12-27): page 1 is only the
+    verdict, one row of three plain numbers and the top-3
+    fix-first list, with generous white space. Findings follow,
+    one airy block each. Everything tabular or explanatory —
+    score deductions, scan summary, load table, persona
+    outcomes, requirement coverage, exports — lives in a
+    "Details" appendix near the end. Paper white / ink / gray;
+    lime appears once, as the thin rule under the header.
+    No score cards, bars, banners, pills or filled squares.
+    """
+    from reportlab.lib.colors import HexColor
+    from reportlab.lib.enums import TA_LEFT, TA_RIGHT
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
     from reportlab.platypus import (
         HRFlowable,
         Image as RLImage,
+        CondPageBreak,
         KeepTogether,
         ListFlowable,
         ListItem,
@@ -632,42 +671,40 @@ def generate_report_pdf(
     content_w = 178 * mm
 
     def style(name: str, **kw) -> ParagraphStyle:
-        base = dict(fontName=fonts["regular"], fontSize=10, leading=14.5,
+        base = dict(fontName=fonts["regular"], fontSize=10, leading=15,
                     textColor=HexColor(INK), alignment=START,
                     spaceAfter=4)
         base.update(kw)
         return ParagraphStyle(name, **base)
 
-    s_kicker = style("kicker", fontName=fonts["bold"], fontSize=8.5,
-                     leading=11, textColor=HexColor(LIME_TEXT),
-                     alignment=END, spaceAfter=0)
+    # Few sizes, quiet grays: 20 verdict / 15 section / 11.5
+    # subsection / 10 body / 8.5 small / 8 label.
+    s_kicker = style("kicker", fontSize=8.5, leading=11,
+                     textColor=HexColor(FAINT), alignment=END,
+                     spaceAfter=0)
     s_date = style("date", fontSize=8.5, leading=11,
                    textColor=HexColor(FAINT), alignment=END,
                    spaceAfter=0)
-    s_verdict = style("verdict", fontName=fonts["bold"], fontSize=23,
-                      leading=29, spaceBefore=2, spaceAfter=6)
-    s_target = style("target", fontName=fonts["mono"], fontSize=10.5,
-                     leading=14, textColor=HexColor(MUTED),
-                     alignment=TA_LEFT, spaceAfter=2)
+    s_verdict = style("verdict", fontName=fonts["bold"], fontSize=20,
+                      leading=26, spaceAfter=8)
     s_meta = style("meta", fontSize=9, leading=13,
                    textColor=HexColor(MUTED), spaceAfter=0)
-    s_claim = style("claim", fontSize=9.5, leading=14,
-                    textColor=HexColor(MUTED), spaceAfter=0)
-    s_h1 = style("h1", fontName=fonts["bold"], fontSize=16,
-                 leading=20, spaceBefore=14, spaceAfter=2,
+    s_h1 = style("h1", fontName=fonts["bold"], fontSize=15,
+                 leading=19, spaceBefore=0, spaceAfter=2,
                  keepWithNext=1)
     s_h1_sub = style("h1sub", fontSize=9.5, leading=13.5,
-                     textColor=HexColor(MUTED), spaceAfter=6, keepWithNext=1)
-    s_h2 = style("h2", fontName=fonts["bold"], fontSize=12.5,
-                 leading=16, spaceBefore=10, spaceAfter=3,
+                     textColor=HexColor(MUTED), spaceAfter=6,
+                     keepWithNext=1)
+    s_h2 = style("h2", fontName=fonts["bold"], fontSize=11.5,
+                 leading=15, spaceBefore=12, spaceAfter=3,
                  keepWithNext=1)
     s_label = style("label", fontName=fonts["bold"], fontSize=8,
                     leading=10.5, textColor=HexColor(FAINT),
                     spaceBefore=8, spaceAfter=3, keepWithNext=1)
     s_body = style("body")
-    s_step = style("step", alignment=TA_LEFT)
-    s_small = style("small", fontSize=8.5, leading=12,
-                    textColor=HexColor(MUTED))
+    s_step = style("step", alignment=TA_LEFT, spaceAfter=2)
+    s_small = style("small", fontSize=8.5, leading=12.5,
+                    textColor=HexColor(MUTED), spaceAfter=3)
     s_cell = style("cell", fontSize=9.5, leading=13.5, spaceAfter=0)
     s_cell_b = style("cellb", fontName=fonts["bold"], fontSize=9.5,
                      leading=13.5, spaceAfter=0)
@@ -677,10 +714,10 @@ def generate_report_pdf(
                       leading=10.5, textColor=HexColor(FAINT),
                       spaceAfter=0)
     s_code = style("code", fontName=fonts["mono"], fontSize=8,
-                   leading=11, textColor=HexColor("#E8EBE2"),
+                   leading=11.5, textColor=HexColor(INK),
                    alignment=TA_LEFT, spaceAfter=0)
     s_evidence = style("evidence", fontName=fonts["mono"], fontSize=8,
-                       leading=11.5, textColor=HexColor("#333A2E"),
+                       leading=11.5, textColor=HexColor(MUTED),
                        alignment=TA_LEFT, spaceAfter=2)
 
     def P(text: Any, paragraph_style, *, bold: bool = False,
@@ -738,7 +775,7 @@ def generate_report_pdf(
                 list(reversed(widths))
         return rows, widths
 
-    def rule(color: str = BORDER, thickness: float = 0.7,
+    def rule(color: str = BORDER, thickness: float = 0.6,
              space_before: float = 0, space_after: float = 0):
         return HRFlowable(width="100%", thickness=thickness,
                           color=HexColor(color),
@@ -749,31 +786,33 @@ def generate_report_pdf(
         items = [P(title, s_h1, bold=True)]
         if subtitle:
             items.append(P(subtitle, s_h1_sub))
-        items.append(rule(BORDER_STRONG, 1.1, space_after=6))
+        items.append(rule(BORDER, 0.7, space_after=8))
         return items
 
-    def severity_pill(severity: str):
-        rgb = SEVERITY_COLORS.get(severity, SEVERITY_COLORS["medium"])
-        color = "#%02X%02X%02X" % rgb
-        label = i18n.severity_label(lang, severity)
-        pill = Table(
-            [[para_rich(
-                [("● ", False, color), (label, True)],
-                style(f"pill-{severity}", fontName=fonts["bold"],
-                      fontSize=8, leading=10,
-                      textColor=HexColor(INK), alignment=TA_CENTER,
-                      spaceAfter=0),
-                width=22 * mm)]],
-            colWidths=[24 * mm])
-        pill.setStyle(TableStyle([
-            ("BOX", (0, 0), (-1, -1), 0.7, HexColor(color)),
-            ("BACKGROUND", (0, 0), (-1, -1), HexColor(SURFACE)),
-            ("TOPPADDING", (0, 0), (-1, -1), 3),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ("LEFTPADDING", (0, 0), (-1, -1), 4),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-        ]))
-        return pill
+    def subsection(title: str, subtitle: str | None = None):
+        items = [P(title, s_h2, bold=True)]
+        if subtitle:
+            items.append(P(subtitle, s_h1_sub))
+        return items
+
+    def quiet_table(rows, widths, *, header: bool = False, padding: int = 5):
+        rows_m, widths_m = mirror(rows, widths)
+        table = Table(rows_m, colWidths=widths_m,
+                      repeatRows=1 if header else 0)
+        commands = [
+            ("LINEBELOW", (0, 0), (-1, -2), 0.5, HexColor(BORDER)),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ("TOPPADDING", (0, 0), (-1, -1), padding),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), padding),
+        ]
+        if header:
+            commands.append(
+                ("LINEBELOW", (0, 0), (-1, 0), 0.7,
+                 HexColor(BORDER_STRONG)))
+        table.setStyle(TableStyle(commands))
+        return table
 
     findings = report.get("findings") or []
     counts = report.get("counts") or {}
@@ -782,12 +821,24 @@ def generate_report_pdf(
     coverage_level = coverage.get("level")
     total_groups = counts.get("total", len(findings))
     total_instances = counts.get("instances", total_groups)
+    by_sev = counts.get("by_severity") or {}
     generated = str(report.get("generated_at") or "")[:19] \
         .replace("T", " ")
+    triage_by_title = {
+        str(r.get("finding_title") or ""): r
+        for r in ((report.get("triage") or {}).get("records") or [])
+        if isinstance(r, dict)}
+
+    def impact_of(finding) -> str:
+        record = triage_by_title.get(str(finding.get("title") or ""))
+        impact = (record or {}).get("user_impact") or ""
+        if rtl and impact:
+            impact = i18n.user_impact_ar(impact) or impact
+        return impact
 
     story: list[Any] = []
 
-    # ---- cover -------------------------------------------------------
+    # ---- page 1: verdict, three numbers, fix these first ----------
     logo = _logo_path()
     if logo is not None:
         try:
@@ -795,24 +846,38 @@ def generate_report_pdf(
 
             with PILImage.open(logo) as img:
                 iw, ih = img.size
-            logo_h = 15 * mm
+            logo_h = 16 * mm
             brand: Any = RLImage(str(logo),
                                  width=logo_h * iw / max(ih, 1),
                                  height=logo_h)
+            brand.hAlign = "RIGHT" if rtl else "LEFT"
         except Exception:
             brand = Paragraph(
                 "<b>Testify</b>",
-                style("brand", fontName=fonts["bold"], fontSize=20,
-                      leading=22, spaceAfter=0))
+                style("brand", fontName=fonts["bold"], fontSize=16,
+                      leading=18, spaceAfter=0))
     else:
         brand = Paragraph(
             "<b>Testify</b>",
-            style("brand", fontName=fonts["bold"], fontSize=20,
-                  leading=22, spaceAfter=0))
+            style("brand", fontName=fonts["bold"], fontSize=16,
+                  leading=18, spaceAfter=0))
+    if rtl and generated:
+        _months = ["يناير", "فبراير", "مارس", "أبريل", "مايو",
+                   "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر",
+                   "نوفمبر", "ديسمبر"]
+        try:
+            _d, _t = generated.split(" ")
+            _y, _m, _day = (int(x) for x in _d.split("-"))
+            date_text = i18n.ar_digits(
+                f"{_day} {_months[_m - 1]} {_y} · {_t[:5]}")
+            date_text += " UTC"
+        except Exception:
+            date_text = i18n.ar_digits(generated) + " UTC"
+    else:
+        date_text = f"{generated} UTC" if generated else ""
     cover_side = [
-        [P(S.t("scan_report"), s_kicker, bold=True)],
-        [Paragraph(_p(f"{generated} UTC" if generated else ""),
-                   s_date)],
+        [P(S.t("scan_report"), s_kicker)],
+        [P(date_text, s_date, width=60 * mm)],
     ]
     side_table = Table(cover_side, colWidths=[60 * mm])
     side_table.setStyle(TableStyle([
@@ -830,176 +895,136 @@ def generate_report_pdf(
         ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
         ("ALIGN", (0, 0), (-1, -1), "RIGHT" if rtl else "LEFT"),
     ]))
+    brand_cell.hAlign = "RIGHT" if rtl else "LEFT"
+    side_table.hAlign = "LEFT" if rtl else "RIGHT"
     header_rows, header_widths = mirror(
         [[brand_cell, side_table]], [118 * mm, 60 * mm])
     header = Table(header_rows, colWidths=header_widths)
     header.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (1 if rtl else 0, 0), (1 if rtl else 0, 0),
+         "RIGHT" if rtl else "LEFT"),
+        ("ALIGN", (0 if rtl else 1, 0), (0 if rtl else 1, 0),
+         "LEFT" if rtl else "RIGHT"),
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
         ("RIGHTPADDING", (0, 0), (-1, -1), 0),
         ("TOPPADDING", (0, 0), (-1, -1), 0),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
     ]))
     story.append(header)
-    # Ink rule with a lime segment at the start edge.
-    lime_seg = Table([["", ""]],
-                     colWidths=[26 * mm, content_w - 26 * mm]
-                     if not rtl else
-                     [content_w - 26 * mm, 26 * mm],
-                     rowHeights=[1.4 * mm])
-    lime_seg.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0) if not rtl else (1, 0),
-         (0, 0) if not rtl else (1, 0), HexColor(LIME)),
-        ("BACKGROUND", (1, 0) if not rtl else (0, 0),
-         (1, 0) if not rtl else (0, 0), HexColor(INK)),
-        ("TOPPADDING", (0, 0), (-1, -1), 0),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-        ("LEFTPADDING", (0, 0), (-1, -1), 0),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-    ]))
-    story += [Spacer(1, 4 * mm), lime_seg, Spacer(1, 7 * mm)]
+    # The one lime accent in the document: a thin rule under
+    # the header. Everything else is ink and gray.
+    story += [Spacer(1, 5 * mm), rule(LIME, 1.1), Spacer(1, 10 * mm)]
 
     story.append(P(_plain_verdict(report), s_verdict, bold=True))
-    story.append(Paragraph(
-        _p(report.get("target_url") or S.t("unknown")), s_target))
+    # Site and mode on one quiet line.
     meta_parts = [
-        (f"{S.t('mode')}: ", True),
+        (str(report.get("target_url") or S.t("unknown")), False),
+        ("  ·  ", False),
+        (f"{S.t('mode')}: ", False),
         (f"{i18n.mode_label(lang, report.get('mode'))}  ·  ", False),
-        (f"{S.t('status')}: ", True),
+        (f"{S.t('status')}: ", False),
         (str(i18n.status_label(lang, report.get('status'))), False),
     ]
     if report.get("scan_id"):
         meta_parts += [("  ·  ", False),
-                       (f"{S.t('scan')}: ", True),
+                       (f"{S.t('scan')}: ", False),
                        (str(report.get("scan_id")), False)]
     story.append(para_rich(meta_parts, s_meta))
-    story.append(Spacer(1, 2.5 * mm))
-    story.append(para_rich(
-        [(S.t("cover_claim_a") + " ", False), ("2/2", True),
-         (" " + S.t("cover_claim_b"), False)], s_claim))
-    story.append(Spacer(1, 6 * mm))
+    internal_note = None
+    if report.get("internal_test") and report.get("mode") == "safe_live":
+        internal_note = (
+            "بيئة اختبار معزولة. سُمح هنا استثنائيًا بإرسال النماذج واختبار الضغط. لا يسمح الوضع الآمن بذلك على المواقع العامة."
+            if rtl else "Isolated test environment. Form submissions and load tests are permitted here only as an exception to Safe Live on public sites."
+        )
+        story.append(P(internal_note, s_small))
+    story.append(Spacer(1, 10 * mm))
 
-    # ---- score cards ---------------------------------------------------
-    def score_bar(value: Any, width: float = 34 * mm,
-                  placeholder: bool = False):
-        """Thin progress track; fill colour follows the score."""
-        if not isinstance(value, (int, float)):
-            frac = 0.0
-        else:
-            frac = max(0.0, min(1.0, float(value) / 100.0))
-        fill_w = max(0.0, width * frac)
-        cells = [fill_w, width - fill_w]
+    # One row of three plain numbers, thin rules between.
+    def number_cell(label: str, value: Any, detail: str):
+        shown = "—" if value is None else str(value)
         if rtl:
-            cells = list(reversed(cells))
-        bar = Table([["", ""]], colWidths=cells,
-                    rowHeights=[1.6 * mm])
-        fill_col = 1 if rtl else 0
-        track_col = 0 if rtl else 1
-        bar.setStyle(TableStyle([
-            ("BACKGROUND", (fill_col, 0), (fill_col, 0),
-             HexColor(SURFACE) if placeholder
-             else _score_color(value)),
-            ("BACKGROUND", (track_col, 0), (track_col, 0),
-             HexColor(SURFACE) if placeholder
-             else HexColor(BORDER)),
-            ("TOPPADDING", (0, 0), (-1, -1), 0),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+            shown = i18n.ar_digits(shown)
+            detail = i18n.ar_digits(detail)
+        rows = [
+            [P(label, s_colhead, bold=True, width=52 * mm)],
+            [Paragraph(
+                f"<b>{_p(shown, bold=True)}</b>",
+                style(f"num-{label}", fontName=fonts["bold"],
+                      fontSize=27, leading=31, spaceAfter=2))],
+            [P(detail, s_cell_small, width=52 * mm)],
+        ]
+        cell = Table(rows, colWidths=[53 * mm])
+        cell.setStyle(TableStyle([
             ("LEFTPADDING", (0, 0), (-1, -1), 0),
             ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-        ]))
-        return bar
-
-    def score_card(label: str, value: Any, detail: str,
-                   *, bar: bool = False, value_color=None):
-        shown = "—" if value is None else str(value)
-        value_size = 30 if len(shown) <= 3 else 19
-        color = value_color or _score_color(
-            value if isinstance(value, (int, float)) else None)
-        rows = [
-            [P(label,
-                       style(f"cardlabel-{label}",
-                             fontName=fonts["bold"], fontSize=8,
-                             leading=10, textColor=HexColor(FAINT),
-                             spaceAfter=0),
-                       bold=True, width=36 * mm)],
-            [Paragraph(
-                f'<font color="{color.hexval()}">{_p(shown, bold=True)}</font>',
-                style(f"cardvalue-{label}", fontName=fonts["bold"],
-                      fontSize=value_size, leading=32,
-                      spaceAfter=0))],
-        ]
-        rows.append([score_bar(value, placeholder=not bar)])
-        rows.append([P(detail, s_cell_small, width=36 * mm)])
-        card = Table(rows, colWidths=[38.5 * mm])
-        card.setStyle(TableStyle([
-            ("BOX", (0, 0), (-1, -1), 0.7, HexColor(BORDER)),
-            ("BACKGROUND", (0, 0), (-1, -1), HexColor(SURFACE)),
-            ("LINEABOVE", (0, 0), (-1, 0), 2.2, HexColor(LIME)),
-            ("LEFTPADDING", (0, 0), (-1, -1), 10),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-            ("TOPPADDING", (0, 0), (0, 0), 8),
-            ("BOTTOMPADDING", (0, -1), (-1, -1), 8),
-            ("TOPPADDING", (0, 1), (-1, -1), 2),
-            ("BOTTOMPADDING", (0, 0), (-1, -2), 2),
+            ("TOPPADDING", (0, 0), (-1, -1), 1),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
             ("ALIGN", (0, 0), (-1, -1), "RIGHT" if rtl else "LEFT"),
         ]))
-        return card
+        return cell
 
-    coverage_detail = ""
     if coverage.get("pages_audited") is not None:
-        coverage_detail = (
+        coverage_value = (
             f"{coverage.get('pages_audited')}/"
-            f"{coverage.get('pages_attempted')} {S.t('pages')}")
-    by_sev = counts.get("by_severity") or {}
+            f"{coverage.get('pages_attempted')}")
+        coverage_detail = (
+            f"{S.t('pages')} · "
+            f"{i18n.coverage_level_label(lang, coverage_level).lower() if not rtl else i18n.coverage_level_label(lang, coverage_level)}")
+    else:
+        coverage_value = i18n.coverage_level_label(
+            lang, coverage_level)
+        coverage_detail = S.t("pages")
+    numbers = [
+        number_cell(S.t("health"), report.get("health_score"),
+                    "/ 100"),
+        number_cell(S.t("clarity"), report.get("clarity_score"),
+                    "/ 100"),
+        number_cell(S.t("coverage"), coverage_value,
+                    coverage_detail),
+    ]
+    if rtl:
+        numbers = list(reversed(numbers))
+    numbers_row = Table([numbers],
+                        colWidths=[content_w / 3] * 3)
+    numbers_row.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LINEBEFORE", (1, 0), (1, 0), 0.6, HexColor(BORDER)),
+        ("LINEBEFORE", (2, 0), (2, 0), 0.6, HexColor(BORDER)),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        # Breathing room on the start side of columns 2-3
+        # (physical left in LTR, physical right in RTL).
+        (("RIGHTPADDING", (0, 0), (1, -1), 14) if rtl else
+         ("LEFTPADDING", (1, 0), (-1, -1), 14)),
+        ("TOPPADDING", (0, 0), (-1, -1), 0),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+    ]))
+    story.append(numbers_row)
+    story.append(Spacer(1, 5 * mm))
+
+    # Quiet lines under the numbers: verified count, then the
+    # coverage honesty line when coverage is not full. Plain
+    # small gray text — no banner box.
     sev_detail = " · ".join(
         f"{v} {i18n.severity_label(lang, k).lower() if not rtl else i18n.severity_label(lang, k)}"
         for k, v in sorted(
             by_sev.items(),
             key=lambda kv: _SEVERITY_RANK.get(kv[0], 9)) if v)
-    cards = [
-        score_card(S.t("health"), report.get("health_score"),
-                   "/ 100", bar=True),
-        score_card(S.t("clarity"), report.get("clarity_score"),
-                   "/ 100", bar=True),
-        score_card(
-            S.t("coverage"),
-            i18n.coverage_level_label(lang, coverage_level),
-            coverage_detail,
-            value_color=HexColor(
-                FAIL if coverage_level == "blocked" else
-                WARN if coverage_level == "limited" else
-                PASS if coverage_level == "full" else FAINT)),
-        score_card(S.t("verified_issues"), total_groups,
-                   sev_detail or f"{total_instances} "
-                   f"{S.t('instances')}",
-                   value_color=HexColor(INK)),
-    ]
+    verified_line = f"{S.t('verified_issues')}  {total_groups}"
     if rtl:
-        cards = list(reversed(cards))
-    glance = Table([cards], colWidths=[44.5 * mm] * 4)
-    glance.setStyle(TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 0),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-        ("TOPPADDING", (0, 0), (-1, -1), 0),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-    ]))
-    story.append(glance)
-    story.append(Spacer(1, 3 * mm))
-    if rtl:
-        summary_text = i18n.summary_line_ar(report)
-    else:
-        summary_text = _dedupe_summary(
-            report.get("summary_verdict") or "",
-            coverage_level=coverage_level)
-    if summary_text:
-        story.append(P(summary_text, s_small))
-    story.append(P(S.t("score_scope"), s_small))
+        verified_line = i18n.ar_digits(verified_line)
+        sev_detail = i18n.ar_digits(sev_detail)
+    if sev_detail:
+        verified_line += f"  ·  {sev_detail}"
+    if total_instances != total_groups:
+        verified_line += (
+            f"  ·  {total_instances} {S.t('instances')}")
+        if rtl:
+            verified_line = i18n.ar_digits(verified_line)
+    story.append(P(verified_line, s_small))
 
-    # ---- coverage honesty banner -------------------------------------
     if coverage_level in ("blocked", "limited"):
-        accent = FAIL if coverage_level == "blocked" else WARN
-        bg = "#FEF2F2" if coverage_level == "blocked" else "#FFFBEB"
         title = S.t("coverage_blocked_title"
                     if coverage_level == "blocked"
                     else "coverage_limited_title")
@@ -1020,124 +1045,34 @@ def generate_report_pdf(
         body += ". " + S.t(
             "coverage_blocked_body" if coverage_level == "blocked"
             else "coverage_limited_body")
-        banner_text = Table(
-            [[P(title, s_cell_b, bold=True, width=154 * mm)],
-             [P(body, s_cell, width=154 * mm)]],
-            colWidths=[154 * mm])
-        banner_text.setStyle(TableStyle([
-            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-            ("TOPPADDING", (0, 0), (-1, -1), 1),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
-        ]))
-        bar_cell = Table([[""]], colWidths=[2.2 * mm])
-        bar_cell.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), HexColor(accent)),
-            ("TOPPADDING", (0, 0), (-1, -1), 14),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 14),
-            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-        ]))
-        rows, widths = mirror([[bar_cell, banner_text]],
-                              [8 * mm, 170 * mm])
-        banner = Table(rows, colWidths=widths)
-        banner.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), HexColor(bg)),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 8),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-            ("TOPPADDING", (0, 0), (-1, -1), 7),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-        ]))
-        story += [Spacer(1, 3 * mm), banner]
+        story.append(P(f"{title}. {body}", s_small))
     elif coverage_level == "full":
-        story.append(Spacer(1, 2 * mm))
         story.append(P(S.t(
             "coverage_full",
             audited=coverage.get("pages_audited"),
             attempted=coverage.get("pages_attempted"),
             elements=coverage.get("elements_seen")), s_small))
 
-    # ---- why these scores ---------------------------------------------
-    breakdown = report.get("score_breakdown") or {}
-    deduction_rows, breakdown_notes = _deduction_rows(
-        breakdown, lang=lang, load_measured=bool(load))
-    if deduction_rows or breakdown_notes:
-        story += section(S.t("why_scores"), S.t("why_scores_sub"))
-        rows = []
-        for score_name, category, deduction, count, cap in \
-                deduction_rows[:14]:
-            label = (
-                f"{i18n.score_name_label(lang, score_name)} — "
-                f"{i18n.category_label(lang, category)}"
-                f" · {count} {'verified group(s)' if not rtl else S.t('groups')}"
-                + (f" · cap {cap:g}" if cap and not rtl else
-                   f" · الحد الأقصى {cap:g}" if cap else ""))
-            rows.append([
-                P(label, s_cell, width=148 * mm),
-                Paragraph(
-                    f"<b>−{deduction:g}</b>",
-                    style(f"ded-{score_name}-{category}",
-                          fontName=fonts["bold"], fontSize=10,
-                          leading=13, textColor=HexColor(FAIL),
-                          alignment=END, spaceAfter=0)),
-            ])
-        if rows:
-            rows_m, widths_m = mirror(rows, [150 * mm, 28 * mm])
-            table = Table(rows_m, colWidths=widths_m)
-            table.setStyle(TableStyle([
-                ("LINEBELOW", (0, 0), (-1, -2), 0.5,
-                 HexColor(BORDER)),
-                ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ]))
-            story.append(table)
-        for note in breakdown_notes:
-            story.append(P(note, s_small))
-
-    # ---- fix these first ---------------------------------------------
+    # Fix these first: top 3, simple numbered list.
     if findings:
-        triage_by_title = {
-            str(r.get("finding_title") or ""): r
-            for r in ((report.get("triage") or {}).get("records") or [])
-            if isinstance(r, dict)}
         top = sorted(
             findings,
             key=lambda f: _SEVERITY_RANK.get(
-                str(f.get("severity") or "medium").lower(), 2))[:5]
+                str(f.get("severity") or "medium").lower(), 2))[:3]
+        story.append(Spacer(1, 8 * mm))
         story += section(S.t("fix_first"), S.t("fix_first_sub"))
         rows = []
         for i, finding in enumerate(top, 1):
-            record = triage_by_title.get(str(finding.get("title") or ""))
-            impact = (record or {}).get("user_impact") or ""
-            if rtl and impact:
-                impact = i18n.user_impact_ar(impact) or impact
-            rank = Table(
-                [[Paragraph(
-                    f"<b>{i}</b>",
-                    style(f"rank{i}", fontName=fonts["bold"],
-                          fontSize=14, leading=16,
-                          textColor=HexColor(LIME_INK),
-                          alignment=TA_CENTER, spaceAfter=0))]],
-                colWidths=[11 * mm])
-            rank.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, -1), HexColor(LIME)),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-                ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-            ]))
-            title_text = i18n.localized_title(
-                lang, finding.get("title"))
-            cell_rows = [[P(title_text, s_cell_b, bold=True,
-                            width=134 * mm)]]
+            severity = str(
+                finding.get("severity") or "medium").lower()
+            impact = impact_of(finding)
+            cell_rows = [[P(
+                i18n.localized_title(lang, finding.get("title")),
+                s_cell_b, bold=True, width=138 * mm)]]
             if impact:
                 cell_rows.append([P(impact, s_cell_small,
-                                    width=134 * mm)])
-            cell = Table(cell_rows, colWidths=[134 * mm])
+                                    width=138 * mm)])
+            cell = Table(cell_rows, colWidths=[140 * mm])
             cell.setStyle(TableStyle([
                 ("LEFTPADDING", (0, 0), (-1, -1), 0),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 0),
@@ -1145,24 +1080,266 @@ def generate_report_pdf(
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
             ]))
             rows.append([
-                rank, cell,
-                severity_pill(
-                    str(finding.get("severity") or "medium").lower()),
+                Paragraph(
+                    i18n.ar_digits(i) if rtl else str(i),
+                    style(f"rank{i}",
+                          fontName=(fonts.get("arabic")
+                                    or fonts["regular"]) if rtl
+                          else fonts["regular"],
+                          fontSize=11, leading=14,
+                          textColor=HexColor(FAINT), spaceAfter=0)),
+                cell,
+                P(i18n.severity_label(lang, severity).lower()
+                  if not rtl else
+                  i18n.severity_label(lang, severity),
+                  style(f"sev{i}", fontSize=8.5, leading=12,
+                        textColor=HexColor(FAINT), alignment=END,
+                        spaceAfter=0),
+                  width=26 * mm),
             ])
-        rows_m, widths_m = mirror(
-            rows, [15 * mm, 139 * mm, 24 * mm])
-        fix_table = Table(rows_m, colWidths=widths_m)
-        fix_table.setStyle(TableStyle([
-            ("LINEBELOW", (0, 0), (-1, -2), 0.5, HexColor(BORDER)),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-            ("TOPPADDING", (0, 0), (-1, -1), 6),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-        ]))
-        story.append(fix_table)
+        story.append(quiet_table(
+            rows, [10 * mm, 142 * mm, 26 * mm]))
 
-    # ---- scan summary + load -----------------------------------------
+    # Findings flow on from page 1 (2026-12-27: the forced
+    # break left half of page 1 empty). Keep the heading with
+    # its first finding via CondPageBreak in section flow.
+    story.append(Spacer(1, 10 * mm))
+    story.append(CondPageBreak(60 * mm))
+
+    # ---- findings -----------------------------------------------------
+    story += section(S.t("findings_heading", groups=total_groups,
+                         instances=total_instances))
+    story.append(para_rich(
+        [(S.t("cover_claim_a") + " ", False),
+         (i18n.ar_digits("2/2") if rtl else "2/2", True),
+         (" " + S.t("cover_claim_b"), False)], s_small))
+    if not findings:
+        story.append(P(
+            S.t("findings_blocked" if coverage_level == "blocked"
+                else "findings_none"), s_body))
+
+    annotated_count = 0
+    screenshots_omitted = 0
+    grouped: list[tuple[str, dict[str, Any]]] = []
+    for group_name in _IMPACT_ORDER:
+        members = [f for f in findings
+                   if _impact_group(f) == group_name]
+        members.sort(key=lambda f: _SEVERITY_RANK.get(
+            str(f.get("severity") or "medium").lower(), 2))
+        grouped.extend((group_name, f) for f in members)
+    # Screenshots for the highest-severity findings only (see
+    # MAX_REPORT_SCREENSHOTS); every finding keeps steps+evidence.
+    _by_severity = sorted(
+        enumerate(grouped, 1),
+        key=lambda pair: _SEVERITY_RANK.get(
+            str(pair[1][1].get("severity") or "medium").lower(), 2))
+    screenshot_indices = {
+        index for index, _pair in _by_severity[:MAX_REPORT_SCREENSHOTS]}
+    current_group = None
+    for index, (group_name, finding) in enumerate(grouped, 1):
+        if group_name != current_group:
+            current_group = group_name
+            group_count = sum(1 for g, _f in grouped
+                              if g == group_name)
+            group_rule = rule(BORDER, 0.6, space_after=4)
+            group_rule.keepWithNext = 1
+            story.append(P(
+                f"{i18n.impact_group_label(lang, group_name)} "
+                f"({i18n.ar_digits(group_count) if rtl else group_count})",
+                s_h2, bold=True))
+            story.append(group_rule)
+        severity = str(finding.get("severity") or "medium").lower()
+        title_text = i18n.localized_title(lang, finding.get("title"))
+        block: list[Any] = [Spacer(1, 5 * mm)]
+        block.append(para_rich(
+            [(f"{i18n.ar_digits(index) if rtl else index}.  ",
+              False, FAINT), (title_text, True)],
+            style(f"ftitle{index}", fontName=fonts["bold"],
+                  fontSize=12, leading=16, spaceAfter=3)))
+        # Small gray severity · component line.
+        persona = finding.get("persona")
+        persona_text = i18n.persona_label(lang, persona)
+        meta_line = "  ·  ".join([
+            i18n.severity_label(lang, severity).lower()
+            if not rtl else i18n.severity_label(lang, severity),
+            f"{S.t('component')}: {persona_text}",
+            f"{S.t('category')}: "
+            f"{i18n.category_label(lang, finding.get('category'))}",
+            f"{S.t('viewport')}: "
+            f"{i18n.ar_digits(str(finding.get('viewport') or '').replace('px', ' بكسل')) if rtl else finding.get('viewport')}",
+        ])
+        block.append(P(meta_line, s_small))
+        page_line = (
+            f"{S.t('page')}: "
+            f"{finding.get('page_url') or report.get('target_url') or '—'}")
+        if finding.get("selector"):
+            page_line += (
+                f"  ·  {S.t('selector')}: "
+                f"\u200e{finding['selector']}\u200e")
+        block.append(P(page_line, s_small))
+        impact = impact_of(finding)
+        if impact:
+            block.append(Spacer(1, 1.5 * mm))
+            block.append(P(impact, s_body))
+
+        steps = finding.get("repro_steps") or []
+        if steps:
+            block.append(P(S.t("proof_heading"), s_label, bold=True))
+            block.append(ListFlowable(
+                [ListItem(P(step, s_step,
+                            width=content_w - 18 * mm))
+                 for step in steps],
+                bulletType="1", leftIndent=14,
+                bulletFontName=fonts["regular"], bulletFontSize=9,
+                bulletColor=HexColor(FAINT),
+            ))
+
+        evidence_lines = _evidence_lines(finding.get("evidence") or {})
+        if evidence_lines:
+            block.append(P(S.t("evidence_heading"), s_label,
+                           bold=True))
+            for line in evidence_lines:
+                block.append(Paragraph(_p(line), s_evidence))
+
+        image_path = None
+        if index in screenshot_indices:
+            image_path = _finding_image(
+                finding, index=index, storage_root=root,
+                annotate_dir=ann_dir)
+        elif (finding.get("screenshot_path")
+              or finding.get("annotated_screenshot_path")):
+            screenshots_omitted += 1
+            block.append(Spacer(1, 2 * mm))
+            block.append(P(S.t("screenshot_omitted"), s_small))
+        if image_path is not None:
+            annotated_count += 1
+            try:
+                from PIL import Image as PILImage
+
+                with PILImage.open(image_path) as img:
+                    iw, ih = img.size
+                max_w, max_h = 160 * mm, 66 * mm
+                scale = min(max_w / iw, max_h / ih)
+                block.append(P(S.t("screenshot_heading"), s_label,
+                               bold=True))
+                shot = RLImage(str(image_path),
+                               width=iw * scale, height=ih * scale)
+                shot.hAlign = "RIGHT" if rtl else "LEFT"
+                frame = Table([[shot]],
+                              colWidths=[iw * scale + 2])
+                frame.hAlign = "RIGHT" if rtl else "LEFT"
+                frame.setStyle(TableStyle([
+                    ("BOX", (0, 0), (-1, -1), 0.6,
+                     HexColor(BORDER_STRONG)),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 1),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 1),
+                    ("TOPPADDING", (0, 0), (-1, -1), 1),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+                    ("ALIGN", (0, 0), (-1, -1),
+                     "RIGHT" if rtl else "LEFT"),
+                ]))
+                block.append(frame)
+                block.append(P(S.t("screenshot_caption"), s_small))
+            except Exception:
+                pass  # a broken image never sinks the report
+
+        if finding.get("fix_snippet"):
+            block.append(P(S.t("fix_heading"), s_label, bold=True))
+            code_box = Table(
+                [[XPreformatted(
+                    _p_pre(str(finding["fix_snippet"]).strip()[:1400]),
+                    s_code)]],
+                colWidths=[content_w])
+            code_box.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, -1), HexColor(RAISED)),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("TOPPADDING", (0, 0), (-1, -1), 7),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+            ]))
+            block.append(code_box)
+
+        if finding.get("rag_citation"):
+            # Citation as a small gray footer line of the block.
+            citation = (
+                f"{S.t('standard_label')}: "
+                f"{finding['rag_citation']}")
+            source = finding.get("citation_source")
+            if source:
+                source_text = {
+                    "standard": S.t("citation_standard"),
+                    "your_doc": S.t("citation_your_doc"),
+                    "template": S.t("citation_template"),
+                }.get(str(source), str(source))
+                citation += (
+                    f"  ·  {S.t('citation_source_label')}: "
+                    f"{source} — {source_text}.")
+            block.append(Spacer(1, 2.5 * mm))
+            block.append(P(citation, s_small))
+
+        block.append(Spacer(1, 4 * mm))
+        block.append(rule(BORDER, 0.5))
+        # Keep title+meta together; long blocks may split after.
+        story.append(KeepTogether(block[:5]))
+        story.extend(block[5:])
+
+    # ---- unverified suggestions (separate, labelled) -----------------
+    suggestions = report.get("unverified_suggestions") or []
+    if suggestions:
+        story.append(PageBreak())
+        story += section(S.t("suggestions_heading"),
+                         S.t("suggestions_sub"))
+        for item in suggestions:
+            story.append(para_rich(
+                [("• ", False), (str(item.get("title") or ""), True),
+                 (f" — {item.get('detail') or ''}", False)], s_body))
+            story.append(Spacer(1, 2 * mm))
+
+    # ---- details appendix ---------------------------------------------
+    story.append(PageBreak())
+    story += section(S.t("details_heading"), S.t("details_sub"))
+
+    # Why these scores: deductions, accounted for.
+    breakdown = report.get("score_breakdown") or {}
+    deduction_rows, breakdown_notes = _deduction_rows(
+        breakdown, lang=lang, load_measured=bool(load))
+    # Why these scores always prints: the summary and
+    # score-scope lines belong here even with no breakdown.
+    story += subsection(S.t("why_scores"), S.t("why_scores_sub"))
+    if rtl:
+        summary_text = i18n.summary_line_ar(report)
+    else:
+        summary_text = _dedupe_summary(
+            report.get("summary_verdict") or "",
+            coverage_level=coverage_level)
+    if summary_text:
+        story.append(P(summary_text, s_small))
+    story.append(P(S.t("score_scope"), s_small))
+    rows = []
+    for score_name, category, deduction, count, cap in \
+            deduction_rows[:14]:
+        label = (
+            f"{i18n.score_name_label(lang, score_name)} — "
+            f"{i18n.category_label(lang, category)}"
+            f" · {count} {'verified group(s)' if not rtl else S.t('groups')}"
+            + (f" · cap {cap:g}" if cap and not rtl else
+               f" · الحد الأقصى {i18n.ar_digits(f'{cap:g}')}" if cap else ""))
+        if rtl:
+            label = i18n.ar_digits(label)
+        rows.append([
+            P(label, s_cell, width=148 * mm),
+            Paragraph(
+                f"−{i18n.ar_digits(f'{deduction:g}') if rtl else f'{deduction:g}'}",
+                style(f"ded-{score_name}-{category}",
+                      fontSize=10, leading=13,
+                      alignment=END, spaceAfter=0)),
+        ])
+    if rows:
+        story.append(quiet_table(rows, [150 * mm, 28 * mm]))
+    for note in breakdown_notes:
+        story.append(P(note, s_small))
+
+    # Scan summary + load table.
     by_persona = counts.get("by_persona") or {}
     summary_rows: list[tuple[str, str]] = [
         (S.t("verified_groups_label"),
@@ -1232,31 +1409,52 @@ def generate_report_pdf(
                         p95=step.get("p95_ms"))
                     + (S.t("load_step_aborted")
                        if step.get("aborted") else "")))
-    story += section(S.t("summary"))
-    rows = [[P(label, s_cell_b, bold=True, width=42 * mm),
-             P(value, s_cell, width=122 * mm)]
-            for label, value in summary_rows]
-    rows_m, widths_m = mirror(rows, [48 * mm, 130 * mm])
-    summary = Table(rows_m, colWidths=widths_m)
-    summary.setStyle(TableStyle([
-        ("LINEBELOW", (0, 0), (-1, -2), 0.5, HexColor(BORDER)),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 0),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-        ("TOPPADDING", (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-    ]))
-    story.append(summary)
+    story += subsection(S.t("summary"))
+    story.append(quiet_table(
+        [[P(label, s_cell_b, bold=True, width=42 * mm),
+          P(value, s_cell, width=122 * mm)]
+         for label, value in summary_rows],
+        [48 * mm, 130 * mm]))
     story.append(Spacer(1, 3 * mm))
     story.append(para_rich(
         [(S.t("verified_meaning_title") + " ", True),
          (S.t("verified_meaning"), False)], s_small))
 
-    # ---- per-persona outcomes (zero results explain themselves) -----
+    checks = report.get("mode_checks") or []
+    mode_label = i18n.mode_label(lang, report.get("mode")) if rtl else {"safe_live": "Safe Live", "full_chaos": "Full Chaos"}.get(report.get("mode"), "")
+    title = "نطاق الفحص" if rtl else "What actually ran"
+    if checks:
+        story.append(CondPageBreak(35 * mm))
+        story += subsection(
+            f"{title} · {mode_label}",
+            "التنفيذ يعني إجراء المحاولة، ولا يضمن قبول الطلب. لا تُجرى مدفوعات حقيقية."
+            if rtl else "An attempt does not confirm acceptance. No real payments are made.",
+        )
+        if internal_note:
+            story.append(P(internal_note, s_small))
+        # Compact: one row per outcome reason, checks named inside
+        # it — 12 checks in a few rows instead of 12 heavy rows.
+        rows = [[P("التنفيذ والسبب" if rtl else "Execution and reason",
+                   s_colhead, bold=True),
+                 P("الاختبارات" if rtl else "Checks",
+                   s_colhead, bold=True)]]
+        separator = "، " if rtl else ", "
+        for reason, labels in _scope_groups(checks, lang):
+            rows.append([
+                P(reason, s_cell_small, width=52 * mm),
+                P(separator.join(labels), s_cell_small, width=118 * mm),
+            ])
+        story.append(quiet_table(rows, [58 * mm, 120 * mm],
+                                 header=True, padding=2))
+    else:
+        story += subsection(title, "لم تُسجّل تفاصيل التنفيذ لهذا الفحص." if rtl
+                            else "Action details were not recorded for this scan.")
+
+    # Per-persona outcomes (zero results explain themselves).
     persona_outcomes = report.get("persona_outcomes") or []
     if persona_outcomes:
-        persona_section = section(S.t("personas_heading"),
-                                  S.t("personas_sub"))
+        story += subsection(S.t("personas_heading"),
+                            S.t("personas_sub"))
         rows = [[
             P(S.t("col_persona"), s_colhead, bold=True),
             P(S.t("col_pages"), s_colhead, bold=True),
@@ -1279,34 +1477,26 @@ def generate_report_pdf(
                 P(i18n.persona_label(lang, row.get("persona")),
                   s_cell, width=36 * mm),
                 Paragraph(
-                    str(row.get("pages_count")
+                    i18n.ar_digits(row.get("pages_count")
+                                   if row.get("pages_count") is not None
+                                   else len(row.get("pages") or []))
+                    if rtl else str(
+                        row.get("pages_count")
                         if row.get("pages_count") is not None
                         else len(row.get("pages") or [])), s_cell),
-                Paragraph(str(verified_n), s_cell),
+                Paragraph(i18n.ar_digits(verified_n) if rtl
+                          else str(verified_n), s_cell),
                 P(outcome_text, s_cell, width=84 * mm),
             ])
-        rows_m, widths_m = mirror(
-            rows, [38 * mm, 18 * mm, 30 * mm, 92 * mm])
-        outcomes_table = Table(rows_m, colWidths=widths_m,
-                               repeatRows=1)
-        outcomes_table.setStyle(TableStyle([
-            ("LINEBELOW", (0, 0), (-1, 0), 1.1,
-             HexColor(BORDER_STRONG)),
-            ("LINEBELOW", (0, 1), (-1, -2), 0.5, HexColor(BORDER)),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-            ("TOPPADDING", (0, 0), (-1, -1), 5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-        ]))
-        story.append(KeepTogether(
-            persona_section + [outcomes_table]))
+        story.append(quiet_table(
+            rows, [38 * mm, 18 * mm, 30 * mm, 92 * mm],
+            header=True))
 
-    # ---- requirement coverage (user PRD vs executed checks) ----------
+    # Requirement coverage (user PRD vs executed checks).
     req = report.get("requirement_coverage") or {}
     if req.get("criteria"):
         req_counts = req.get("counts") or {}
-        req_section = section(
+        story += subsection(
             S.t("requirements_heading"),
             S.t("requirements_sub",
                 passed=req_counts.get("pass", 0),
@@ -1319,270 +1509,40 @@ def generate_report_pdf(
             P(S.t("col_status"), s_colhead, bold=True),
             P(S.t("col_evidence"), s_colhead, bold=True),
         ]]
-        status_colors = {"pass": PASS, "fail": FAIL,
-                         "not_tested": WARN}
         for item in req["criteria"]:
             status = str(item.get("status") or "")
+            requirement = str(item.get("text") or "")
+            quote = str(item.get("source_quote") or "").strip()
+            if quote and quote != requirement.strip():
+                # The customer's own words, under the criterion.
+                requirement = f"{requirement}\n“{quote}”"
             rows.append([
                 P(item.get("id"), s_cell),
-                P(item.get("text"), s_cell, width=58 * mm),
+                P(requirement, s_cell, width=58 * mm),
                 Paragraph(
-                    f'<font color="{status_colors.get(status, FAINT)}">'
-                    f"<b>{_p(i18n.requirement_status_label(lang, status), bold=True)}</b></font>",
+                    f"<b>{_p(i18n.requirement_status_label(lang, status), bold=True)}</b>",
                     s_cell),
                 P(item.get("evidence"), s_cell_small,
                   width=70 * mm),
             ])
-        rows_m, widths_m = mirror(
-            rows, [16 * mm, 62 * mm, 26 * mm, 74 * mm])
-        req_table = Table(rows_m, colWidths=widths_m, repeatRows=1)
-        req_table.setStyle(TableStyle([
-            ("LINEBELOW", (0, 0), (-1, 0), 1.1,
-             HexColor(BORDER_STRONG)),
-            ("LINEBELOW", (0, 1), (-1, -2), 0.5, HexColor(BORDER)),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-            ("TOPPADDING", (0, 0), (-1, -1), 5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-        ]))
-        story.append(KeepTogether(req_section + [req_table]))
+        story.append(quiet_table(
+            rows, [16 * mm, 62 * mm, 26 * mm, 74 * mm],
+            header=True))
 
-    # ---- findings -----------------------------------------------------
-    story += section(S.t("findings_heading", groups=total_groups,
-                         instances=total_instances))
-    if not findings:
-        story.append(P(
-            S.t("findings_blocked" if coverage_level == "blocked"
-                else "findings_none"), s_body))
-
-    annotated_count = 0
-    screenshots_omitted = 0
-    grouped: list[tuple[str, dict[str, Any]]] = []
-    for group_name in _IMPACT_ORDER:
-        members = [f for f in findings
-                   if _impact_group(f) == group_name]
-        members.sort(key=lambda f: _SEVERITY_RANK.get(
-            str(f.get("severity") or "medium").lower(), 2))
-        grouped.extend((group_name, f) for f in members)
-    # Screenshots for the highest-severity findings only (see
-    # MAX_REPORT_SCREENSHOTS); every finding keeps steps+evidence.
-    _by_severity = sorted(
-        enumerate(grouped, 1),
-        key=lambda pair: _SEVERITY_RANK.get(
-            str(pair[1][1].get("severity") or "medium").lower(), 2))
-    screenshot_indices = {
-        index for index, _pair in _by_severity[:MAX_REPORT_SCREENSHOTS]}
-    current_group = None
-    for index, (group_name, finding) in enumerate(grouped, 1):
-        if group_name != current_group:
-            current_group = group_name
-            group_count = sum(1 for g, _f in grouped
-                              if g == group_name)
-            story.append(P(
-                f"{i18n.impact_group_label(lang, group_name)} "
-                f"({group_count})", s_h2, bold=True))
-            story.append(rule(BORDER, 0.7, space_after=2))
-        severity = str(finding.get("severity") or "medium").lower()
-        rgb = SEVERITY_COLORS.get(severity, SEVERITY_COLORS["medium"])
-        sev_hex = "#%02X%02X%02X" % rgb
-        title_text = i18n.localized_title(lang, finding.get("title"))
-        title_cell = Table(
-            [[para_rich(
-                [(f"{index}. ", False, FAINT),
-                 (title_text, True)],
-                style(f"ftitle{index}", fontName=fonts["bold"],
-                      fontSize=12.5, leading=16, spaceAfter=0),
-                width=145 * mm)]],
-            colWidths=[145 * mm])
-        title_cell.setStyle(TableStyle([
-            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-            ("TOPPADDING", (0, 0), (-1, -1), 0),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-        ]))
-        sev_bar = Table([[""]], colWidths=[1.6 * mm])
-        sev_bar.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), HexColor(sev_hex)),
-            ("TOPPADDING", (0, 0), (-1, -1), 10),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
-            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-        ]))
-        head_rows, head_widths = mirror(
-            [[sev_bar, title_cell, severity_pill(severity)]],
-            [4 * mm, 150 * mm, 24 * mm])
-        header = Table(head_rows, colWidths=head_widths)
-        header.setStyle(TableStyle([
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-        ]))
-        block: list[Any] = [Spacer(1, 4 * mm), header]
-        persona = finding.get("persona")
-        persona_text = i18n.persona_label(lang, persona)
-        if rtl and persona_text != str(persona):
-            persona_text = f"{persona_text} ({persona})"
-        meta_parts = [
-            (f"{S.t('component')}: ", True),
-            (f"{persona_text}  ·  ", False),
-            (f"{S.t('category')}: ", True),
-            (f"{i18n.category_label(lang, finding.get('category'))}"
-             "  ·  ", False),
-            (f"{S.t('viewport')}: ", True),
-            (f"{finding.get('viewport')}\n", False),
-            (f"{S.t('page')}: ", True),
-            (str(finding.get("page_url")
-                 or report.get("target_url") or "—"), False),
-        ]
-        if finding.get("selector"):
-            meta_parts += [("\n", False),
-                           (f"{S.t('selector')}: ", True),
-                           ("\u200e" + str(finding["selector"])
-                            + "\u200e", False)]
-        block.append(para_rich(meta_parts, s_small))
-
-        steps = finding.get("repro_steps") or []
-        if steps:
-            block.append(P(S.t("proof_heading"), s_label, bold=True))
-            block.append(ListFlowable(
-                [ListItem(P(step, s_step,
-                            width=content_w - 18 * mm))
-                 for step in steps],
-                bulletType="1", leftIndent=14,
-                bulletFontName=fonts["bold"], bulletFontSize=9,
-            ))
-
-        evidence_lines = _evidence_lines(finding.get("evidence") or {})
-        if evidence_lines:
-            block.append(P(S.t("evidence_heading"), s_label,
-                           bold=True))
-            evidence_box = Table(
-                [[Paragraph("<br/>".join(
-                    _p(line) for line in evidence_lines),
-                    s_evidence)]],
-                colWidths=[content_w])
-            evidence_box.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, -1), HexColor(RAISED)),
-                ("BOX", (0, 0), (-1, -1), 0.5, HexColor(BORDER)),
-                ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-            ]))
-            block.append(evidence_box)
-
-        if finding.get("rag_citation"):
-            block.append(Spacer(1, 2 * mm))
-            block.append(para_rich(
-                [(f"{S.t('standard_label')}: ", True),
-                 (str(finding["rag_citation"]), False)], s_body))
-            source = finding.get("citation_source")
-            if source:
-                source_text = {
-                    "standard": S.t("citation_standard"),
-                    "your_doc": S.t("citation_your_doc"),
-                    "template": S.t("citation_template"),
-                }.get(str(source), str(source))
-                block.append(para_rich(
-                    [(f"{S.t('citation_source_label')}: ", True),
-                     (f"{source} — {source_text}.", False)],
-                    s_small))
-        if finding.get("fix_snippet"):
-            block.append(P(S.t("fix_heading"), s_label, bold=True))
-            code_box = Table(
-                [[XPreformatted(
-                    _p_pre(str(finding["fix_snippet"]).strip()[:1400]),
-                    s_code)]],
-                colWidths=[content_w])
-            code_box.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, -1), HexColor(INK)),
-                ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                ("TOPPADDING", (0, 0), (-1, -1), 7),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-            ]))
-            block.append(code_box)
-
-        image_path = None
-        if index in screenshot_indices:
-            image_path = _finding_image(
-                finding, index=index, storage_root=root,
-                annotate_dir=ann_dir)
-        elif (finding.get("screenshot_path")
-              or finding.get("annotated_screenshot_path")):
-            screenshots_omitted += 1
-            block.append(Spacer(1, 2 * mm))
-            block.append(P(S.t("screenshot_omitted"), s_small))
-        if image_path is not None:
-            annotated_count += 1
-            try:
-                from PIL import Image as PILImage
-
-                with PILImage.open(image_path) as img:
-                    iw, ih = img.size
-                max_w, max_h = 160 * mm, 66 * mm
-                scale = min(max_w / iw, max_h / ih)
-                block.append(P(S.t("screenshot_heading"), s_label,
-                               bold=True))
-                shot = RLImage(str(image_path),
-                               width=iw * scale, height=ih * scale)
-                shot.hAlign = "RIGHT" if rtl else "LEFT"
-                frame = Table([[shot]],
-                              colWidths=[iw * scale + 2])
-                frame.hAlign = "RIGHT" if rtl else "LEFT"
-                frame.setStyle(TableStyle([
-                    ("BOX", (0, 0), (-1, -1), 0.7,
-                     HexColor(BORDER_STRONG)),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 1),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 1),
-                    ("TOPPADDING", (0, 0), (-1, -1), 1),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
-                    ("ALIGN", (0, 0), (-1, -1),
-                     "RIGHT" if rtl else "LEFT"),
-                ]))
-                block.append(frame)
-                block.append(P(S.t("screenshot_caption"), s_small))
-            except Exception:
-                pass  # a broken image never sinks the report
-        # Keep header+meta together; long blocks may split after that.
-        story.append(KeepTogether(block[:3]))
-        story.extend(block[3:])
-
-    # ---- unverified suggestions (separate, labelled) -----------------
-    suggestions = report.get("unverified_suggestions") or []
-    if suggestions:
-        story.append(PageBreak())
-        story += section(S.t("suggestions_heading"),
-                         S.t("suggestions_sub"))
-        for item in suggestions:
-            story.append(para_rich(
-                [("• ", False), (str(item.get("title") or ""), True),
-                 (f" — {item.get('detail') or ''}", False)], s_body))
-
-    story.append(PageBreak())
-    story += section(S.t("appendix_heading"))
+    # Exports and reproduction.
+    story += subsection(S.t("appendix_heading"))
     story.append(P(S.t("appendix_body"), s_body))
     story.append(Spacer(1, 8 * mm))
     story.append(P(S.t("generated_by"), s_small))
 
     def footer(canvas, doc) -> None:
         canvas.saveState()
-        # Paper background on every page.
+        # Paper-white background on every page.
         canvas.setFillColor(HexColor(PAPER))
         canvas.rect(0, 0, A4[0], A4[1], stroke=0, fill=1)
-        canvas.setStrokeColor(HexColor(BORDER_STRONG))
-        canvas.setLineWidth(0.7)
+        canvas.setStrokeColor(HexColor(BORDER))
+        canvas.setLineWidth(0.6)
         canvas.line(16 * mm, 15 * mm, A4[0] - 16 * mm, 15 * mm)
-        canvas.setStrokeColor(HexColor(LIME))
-        canvas.setLineWidth(1.6)
-        if rtl:
-            canvas.line(A4[0] - 42 * mm, 15 * mm,
-                        A4[0] - 16 * mm, 15 * mm)
-        else:
-            canvas.line(16 * mm, 15 * mm, 42 * mm, 15 * mm)
         canvas.setFillColor(HexColor(FAINT))
         if rtl:
             # Canvas text is not Paragraph-shaped: draw logical
@@ -1606,23 +1566,24 @@ def generate_report_pdf(
             draw_rtl(
                 [("Testify — ", fonts["regular"], 8),
                  ("المشاكل موثقة ", arabic_font, 8.5),
-                 ("2/2", fonts["regular"], 8)],
+                 ("٢", arabic_font, 8.5),
+                 ("/", fonts["regular"], 8),
+                 ("٢", arabic_font, 8.5)],
                 A4[0] - 16 * mm, 11 * mm)
             # Page label sits at the left (end) edge: number
             # left of the Arabic word, as RTL reading expects.
             page_word = shape_arabic(S.t("footer_page", page="")
                                      .replace("{page}", "").strip())
             canvas.setFont(arabic_font, 8.5)
-            word_w = pdfmetrics.stringWidth(
-                page_word, arabic_font, 8.5)
-            canvas.setFont(fonts["regular"], 8)
+            page_num = i18n.ar_digits(doc.page)
+            canvas.setFont(arabic_font, 8.5)
             num_w = pdfmetrics.stringWidth(
-                str(doc.page), fonts["regular"], 8)
-            canvas.drawString(16 * mm, 11 * mm, str(doc.page))
+                shape_arabic(page_num), arabic_font, 8.5)
+            canvas.drawString(16 * mm, 11 * mm,
+                              shape_arabic(page_num))
             canvas.setFont(arabic_font, 8.5)
             canvas.drawString(16 * mm + num_w + 3, 11 * mm,
                               page_word)
-            _ = word_w
         else:
             canvas.setFont(fonts["regular"], 8)
             canvas.drawString(16 * mm, 11 * mm, S.t("footer"))
@@ -1648,7 +1609,6 @@ def generate_report_pdf(
         "annotated_screenshots": annotated_count,
         "screenshots_omitted": screenshots_omitted,
     }
-
 
 def _page_count(path: Path) -> int | None:
     try:
@@ -1788,10 +1748,21 @@ def _evidence_lines(evidence: dict[str, Any]) -> list[str]:
             lines.append(
                 f"instances: +{evidence['instances_truncated']} more "
                 "not listed")
-    for key, value in list(evidence.items())[:9]:
+    chunk = evidence.get("citation_chunk")
+    if isinstance(chunk, dict) and (chunk.get("title")
+                                    or chunk.get("source")):
+        cited = " — ".join(
+            str(chunk[k]) for k in ("source", "title") if chunk.get(k))
+        lines.append(f"cited: {cited}")
+    for key, value in list(evidence.items())[:12]:
         if key in ("bbox", "bboxes", "page_url", "instances", "pages",
                    "instance_count", "page_count",
-                   "instances_truncated"):
+                   "instances_truncated", "citation_chunk",
+                   "citation_score", "citation_source",
+                   "knowledge_pack", "matched_terms", "retrieval",
+                   "vector_score", "keyword_score", "bm25_score",
+                   "hybrid_score", "query_rewritten", "embedding",
+                   "distance", "namespace", "user_id"):
             continue
         rendered = value if isinstance(value, str) else _compact(value)
         lines.append(f"{key}: {str(rendered)[:280]}")

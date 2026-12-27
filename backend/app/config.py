@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     # Text LLM for requirement-criteria extraction (structured
     # output). Empty = deterministic extractor, labelled as such.
     LLM_MODEL: str = "qwen/qwen3.8-27b"  # env overrides; empty disables
+    # Fernet key encrypting saved test-account credentials for
+    # verified domains (app.security.credentials). Server env only;
+    # production refuses to boot without it so a deploy can never
+    # accept credentials it cannot encrypt.
+    CREDENTIALS_ENCRYPTION_KEY: str = ""
     DEMO_STORE_URL: str = "http://localhost:3001"
     # Comma-separated list, e.g. "https://testify.app,https://www.testify.app"
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
@@ -163,6 +168,11 @@ class Settings(BaseSettings):
                 )
             if "localhost" in self.FRONTEND_URL or "127.0.0.1" in self.FRONTEND_URL:
                 raise ValueError("FRONTEND_URL must be the real frontend origin in production")
+            if not self.CREDENTIALS_ENCRYPTION_KEY.strip():
+                raise ValueError(
+                    "CREDENTIALS_ENCRYPTION_KEY must be set in production "
+                    "(encrypts saved test-account credentials)"
+                )
         return self
 
 

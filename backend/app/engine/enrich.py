@@ -414,11 +414,74 @@ _TEMPLATES: dict[str, FixTemplate] = {
         rag_query="WCAG resize text 200 percent font scaling "
                   "fixed height label cut off min-height",
     ),
+    "missing_security_headers": FixTemplate(
+        citation="OWASP Secure Headers guidance; OWASP ASVS "
+        "security response headers",
+        fix=(
+            "# Guidance: send these on every HTML response "
+            "(adapt CSP to your own assets; test in report-only "
+            "mode first).\n"
+            "Content-Security-Policy: default-src 'self'; "
+            "frame-ancestors 'self'\n"
+            "X-Content-Type-Options: nosniff\n"
+            "Referrer-Policy: strict-origin-when-cross-origin\n"
+            "X-Frame-Options: SAMEORIGIN\n"
+            "Strict-Transport-Security: max-age=31536000; "
+            "includeSubDomains  # HTTPS only"
+        ),
+        rag_query="OWASP security headers Content-Security-Policy "
+                  "X-Content-Type-Options Referrer-Policy "
+                  "X-Frame-Options HSTS",
+    ),
+    "cookie_flags": FixTemplate(
+        citation="OWASP Session Management / cookie security "
+        "guidance (HttpOnly, Secure, SameSite)",
+        fix=(
+            "# Guidance: set all three flags on session cookies.\n"
+            "Set-Cookie: session=...; Path=/; HttpOnly; Secure; "
+            "SameSite=Lax"
+        ),
+        rag_query="OWASP cookie flags HttpOnly Secure SameSite "
+                  "session cookie security",
+    ),
+    "mixed_content": FixTemplate(
+        citation="MDN Mixed content guidance; OWASP transport "
+        "layer protection",
+        fix=(
+            "<!-- Guidance: load every subresource over HTTPS "
+            "on an HTTPS page. -->\n"
+            '<script src="https://cdn.example.com/app.js">'
+            "</script>\n"
+            "<!-- Or serve the asset from your own origin; "
+            "check for hardcoded http:// URLs. -->"
+        ),
+        rag_query="mixed content HTTPS page HTTP subresource "
+                  "blocked upgrade insecure requests",
+    ),
+    "exposed_secret": FixTemplate(
+        citation="OWASP Secrets Management guidance: secrets "
+        "never ship in client-side code",
+        fix=(
+            "// Guidance: move the secret server-side, rotate "
+            "the exposed value now, and call your own API "
+            "instead.\n"
+            "// Browser code may only hold public, restricted "
+            "keys.\n"
+            "const data = await fetch('/api/data')"
+            ".then(r => r.json());"
+        ),
+        rag_query="exposed secret API key public JavaScript "
+                  "rotate server-side OWASP secrets management",
+    ),
 }
 
 # Title/evidence keyword routing when evidence.kind is absent
 # (persona findings). Order matters: most specific first.
 _KEYWORD_ROUTES: tuple[tuple[str, str], ...] = (
+    ("missing_security_headers", r"missing security headers|security headers"),
+    ("cookie_flags", r"cookie .*missing flags|missing flags.*cookie"),
+    ("mixed_content", r"mixed content"),
+    ("exposed_secret", r"exposed secret|secret in public"),
     ("uncaught_js_error", r"uncaught javascript|uncaught .*error on page load"),
     ("console_error", r"console error"),
     ("failed_asset", r"asset\(s\) failed|failed to load \(4xx"),
@@ -461,6 +524,10 @@ _EVIDENCE_KIND_ROUTES = {
     "failed_asset": "failed_asset",
     "device_matrix_sideways_scroll": "device_matrix_sideways_scroll",
     "font_scaling_cut_off": "font_scaling_cut_off",
+    "missing_security_headers": "missing_security_headers",
+    "cookie_flags": "cookie_flags",
+    "mixed_content": "mixed_content",
+    "exposed_secret": "exposed_secret",
 }
 
 
@@ -538,6 +605,27 @@ async def _rag_lookup(
     return choose_rag_hit(results or [])
 
 
+
+_SECURITY_TOPIC_TERMS = (
+    "security header", "content-security-policy", "csp",
+    "x-content-type", "referrer-policy", "x-frame",
+    "frame-ancestors", "strict-transport", "hsts", "cookie",
+    "httponly", "samesite", "mixed content", "secret",
+    "api key", "owasp", "clickjacking",
+)
+
+
+def _hit_matches_security_topic(hit: dict[str, Any]) -> bool:
+    """A security finding may only cite a hit that is actually
+    about security. Retrieval once matched a missing-headers
+    finding to h1/viewport guidance with a confident score;
+    the deterministic security template is more trustworthy
+    than a confident mismatch."""
+    haystack = " ".join(
+        str(hit.get(k) or "") for k in ("title", "source", "content")
+    ).lower()
+    return any(term in haystack for term in _SECURITY_TOPIC_TERMS)
+
 async def enrich_finding(
     finding: Finding, *, rag_search: RagSearch | None = None
 ) -> Finding:
@@ -557,21 +645,19 @@ async def enrich_finding(
         else f"{finding.category.value} {finding.title}"
     )
     hit = await _rag_lookup(rag_search, query)
+    if hit is not None and finding.category.value == "security" \
+            and not _hit_matches_security_topic(hit):
+        hit = None  # confident mismatch: template wins
 
     citation = finding.rag_citation
     fix = finding.fix_snippet
     label: str | None = None
-    score: float | None = None
     if hit is not None:
         source = str(hit.get("source") or "").strip()
         title = str(hit.get("title") or "").strip()
         retrieved = " — ".join(part for part in (source, title) if part)
         if not citation:
             label = hit_citation_source(hit)
-            try:
-                score = round(float(hit.get("score") or 0), 4)
-            except (TypeError, ValueError):
-                score = None
             if label == "your_doc":
                 citation = (
                     f"Your document — {retrieved} "
@@ -605,19 +691,22 @@ async def enrich_finding(
         return finding
     update: dict[str, Any] = {"rag_citation": citation, "fix_snippet": fix}
     if label is not None:
-        evidence = {**finding.evidence, "citation_source": label}
-        if score is not None:
-            evidence["citation_score"] = score
+        # No retrieval score is stored: internals are not customer
+        # evidence (exports also strip them from old scans).
+        evidence = {
+            k: v for k, v in finding.evidence.items()
+            if k not in ("citation_score", "matched_terms",
+                         "retrieval", "vector_score",
+                         "keyword_score", "knowledge_pack")
+        }
+        evidence["citation_source"] = label
         if hit is not None:
-            # Source chunk + retrieval provenance, shown in reports.
+            # Citation identity only. Retrieval internals
+            # (scores, matched terms, method) are not customer
+            # evidence and never belong in a report.
             evidence["citation_chunk"] = {
                 "title": str(hit.get("title") or "")[:200],
                 "source": str(hit.get("source") or "")[:200],
-                "namespace": str(hit.get("namespace") or "")[:32],
-                "vector_score": hit.get("vector_score"),
-                "keyword_score": hit.get("keyword_score"),
-                "matched_terms": hit.get("matched_terms") or [],
-                "retrieval": hit.get("retrieval") or {},
             }
         update["evidence"] = evidence
     return finding.model_copy(update=update)

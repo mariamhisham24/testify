@@ -60,23 +60,23 @@ _STRINGS: dict[str, dict[str, str]] = {
         "coverage_blocked_title": "Coverage: BLOCKED — scores withheld",
         "coverage_limited_title": "Coverage: LIMITED — read scores with care",
         "coverage_counts": (
-            "{audited} of {attempted} page(s) could be checked; "
-            "{elements} interactive element(s) seen"),
+            "{audited} of {attempted} pages could be checked; "
+            "{elements} interactive elements seen"),
         "coverage_queued": (
-            "({queued} linked page(s) were still queued when the "
+            "({queued} linked pages were still queued when the "
             "page limit stopped discovery)"),
         "coverage_blocked_body": (
             "The site blocked our test browser, so no score is "
             "shown — a blocked page is not a perfect page."),
         "coverage_limited_body": "Scores reflect only what we could see.",
         "coverage_full": (
-            "Coverage: full — {audited} of {attempted} page(s) "
-            "checked, {elements} interactive element(s) seen."),
+            "Coverage: full — {audited} of {attempted} pages "
+            "checked, {elements} interactive elements seen."),
         "why_scores": "Why these scores",
         "why_scores_sub": "Every deducted point, accounted for.",
         "deduction_line": (
             "{score} −{deduction} from {category} ({count} verified "
-            "finding(s), diminishing returns{cap})"),
+            "findings, diminishing returns{cap})"),
         "deduction_cap": ", cap {cap}",
         "deduction_plain": "{score} −{deduction} from {category}",
         "scores_withheld": (
@@ -98,20 +98,20 @@ _STRINGS: dict[str, dict[str, str]] = {
         "summary": "Scan summary",
         "verified_groups_label": "Verified issue groups",
         "verified_groups_value": (
-            "{groups} group(s), {instances} instance(s) — "
-            "{functional_groups} functional bug group(s) "
-            "({functional_instances} instance(s)), {ux_groups} "
-            "UX/accessibility issue group(s) ({ux_instances} "
-            "instance(s))"),
+            "{groups} groups, {instances} instances — "
+            "{functional_groups} functional bug groups "
+            "({functional_instances} instances), {ux_groups} "
+            "UX/accessibility issue groups ({ux_instances} "
+            "instances)"),
         "by_severity": "By severity",
         "by_component": "By component",
         "pages_audited": "Pages audited",
         "candidates_label": "Candidates / discarded by 2/2",
         "candidates_value": (
-            "{candidates} candidate group(s){instances}, "
+            "{candidates} candidate groups{instances}, "
             "{discarded} discarded as unverified (never shown as "
             "bugs)"),
-        "candidates_instances": " ({count} instance(s))",
+        "candidates_instances": " ({count} instances)",
         "load_test": "Load test",
         "load_breaking": "breaking point {vus} concurrent users",
         "load_p95": "p95 {ms} ms",
@@ -143,7 +143,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "col_pages": "Pages",
         "col_verified_groups": "Verified groups",
         "col_outcome": "Outcome",
-        "persona_outcome": "{count} verified issue group(s)",
+        "persona_outcome": "{count} verified issue groups",
         "no_findings": "No findings",
         "requirements_heading": "Your requirements, checked",
         "requirements_sub": (
@@ -157,8 +157,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "col_status": "Status",
         "col_evidence": "Evidence",
         "findings_heading": (
-            "Verified issue groups ({groups} group(s), "
-            "{instances} instance(s))"),
+            "Verified issue groups ({groups} groups, "
+            "{instances} instances)"),
         "findings_blocked": (
             "No findings are reported because the site blocked our "
             "test browser before any page could be audited. This "
@@ -199,6 +199,10 @@ _STRINGS: dict[str, dict[str, str]] = {
             "screenshots. They were not replay-verified, do not "
             "affect the scores, and may be wrong. Treat them as "
             "design review notes, not bugs."),
+        "details_heading": "Details",
+        "details_sub": (
+            "How the scores were reached, what was checked, and "
+            "where to get the exports."),
         "appendix_heading": "Appendix — exports and reproduction",
         "appendix_body": (
             "From the scan page you can download: this PDF; JSON "
@@ -398,6 +402,10 @@ _STRINGS: dict[str, dict[str, str]] = {
             "لم يُتحقق منها بإعادة الإنتاج، ولا تؤثر في الدرجات، "
             "وقد تكون خاطئة. عاملها كملاحظات مراجعة تصميم، لا "
             "كأخطاء."),
+        "details_heading": "التفاصيل",
+        "details_sub": (
+            "كيف حُسبت الدرجات، وما الذي فُحص، وأين تجد ملفات "
+            "التصدير."),
         "appendix_heading": "ملحق — التصدير وإعادة الإنتاج",
         "appendix_body": (
             "من صفحة الفحص يمكنك تنزيل: هذا التقرير PDF؛ وتصدير "
@@ -441,6 +449,31 @@ _STRINGS: dict[str, dict[str, str]] = {
 }
 
 
+
+_AR_DIGITS = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+
+
+def ar_digits(text: Any) -> str:
+    """Arabic-Indic digits for Arabic report chrome (2026-12-27
+    decision: one number system in Arabic mode). The technical
+    metric name p95 and URLs stay Latin; evidence/code quoted
+    verbatim never passes through here."""
+    out = str(text if text is not None else "")
+    protected: list[str] = []
+
+    def _keep(match: re.Match) -> str:
+        protected.append(match.group(0))
+        return "\ue000" + chr(0xE100 + len(protected) - 1) + "\ue001"
+
+    out = re.sub(r"https?://\S+|p95", _keep, out)
+    out = out.translate(_AR_DIGITS)
+    out = re.sub(r"([٠-٩])\.([٠-٩])", r"\1٫\2", out)
+    out = re.sub(r"([٠-٩])%", r"\1٪", out)
+    for index, original in enumerate(protected):
+        out = out.replace(
+            "\ue000" + chr(0xE100 + index) + "\ue001", original)
+    return out
+
 class ReportStrings:
     """String table for one report language; English is the
     fallback for any key a translation has not caught up with."""
@@ -456,7 +489,8 @@ class ReportStrings:
 
     def t(self, key: str, **kwargs: Any) -> str:
         template = self._table.get(key) or self._fallback[key]
-        return template.format(**kwargs) if kwargs else template
+        rendered = template.format(**kwargs) if kwargs else template
+        return ar_digits(rendered) if self.is_arabic else rendered
 
 
 def strings_for(lang: Any) -> ReportStrings:
@@ -474,23 +508,23 @@ _SEVERITY = {
            "low": "منخفضة", "info": "معلومة"},
 }
 _CATEGORY = {
-    "en": {"functional": "functional", "ux": "ux",
-           "accessibility": "accessibility", "rtl": "rtl",
-           "network": "network", "performance": "performance",
-           "security": "security", "load": "load"},
+    "en": {"functional": "Functional", "ux": "UX",
+           "accessibility": "Accessibility", "rtl": "Arabic RTL",
+           "network": "Network", "performance": "Performance",
+           "security": "Security", "load": "Load"},
     "ar": {"functional": "وظيفية", "ux": "تجربة استخدام",
-           "accessibility": "إمكانية وصول", "rtl": "اتجاه عربي RTL",
+           "accessibility": "إمكانية وصول", "rtl": "اتجاه عربي",
            "network": "شبكة", "performance": "أداء",
            "security": "أمان", "load": "حمل"},
 }
 _PERSONA = {
-    "en": {"double_clicker": "double_clicker",
-           "rtl_breaker": "rtl_breaker",
-           "flaky_network": "flaky_network",
-           "input_fuzzer": "input_fuzzer",
-           "impatient_nav": "impatient_nav",
-           "ux_auditor": "ux_auditor",
-           "security_auditor": "security_auditor"},
+    "en": {"double_clicker": "Double Clicker",
+           "rtl_breaker": "RTL Breaker",
+           "flaky_network": "Flaky Network",
+           "input_fuzzer": "Input Fuzzer",
+           "impatient_nav": "Impatient Nav",
+           "ux_auditor": "UX Auditor",
+           "security_auditor": "Security Auditor"},
     "ar": {"double_clicker": "النقر المزدوج",
            "rtl_breaker": "كاسر الاتجاه العربي",
            "flaky_network": "الشبكة المتقطعة",
@@ -516,12 +550,15 @@ _IMPACT_GROUP = {
            "Clarity and access": "الوضوح وإمكانية الوصول"},
 }
 _MODE = {
-    "en": {"safe_live": "safe_live", "full_chaos": "full_chaos"},
-    "ar": {"safe_live": "فحص آمن على موقع حي",
-           "full_chaos": "فوضى كاملة"},
+    "en": {"safe_live": "Safe Live", "full_chaos": "Full Chaos"},
+    "ar": {"safe_live": "Safe Live (خفيف)",
+           "full_chaos": "Full Chaos (ضغط)"},
 }
 _STATUS = {
-    "en": {},
+    "en": {"completed": "Completed",
+           "partial_timeout": "Completed partially (timed out)",
+           "running": "Running", "failed": "Failed",
+           "queued": "Queued"},
     "ar": {"completed": "اكتمل", "partial_timeout": "اكتمل جزئيًا (انتهت المهلة)",
            "running": "قيد التشغيل", "failed": "فشل", "queued": "في الانتظار"},
 }
@@ -585,6 +622,9 @@ _REASON_AR = {
     "captcha_or_bot_check": "عرض على متصفح الاختبار فحص بوت / كابتشا",
     "sign_in_redirect": "حوّل متصفح الاختبار إلى صفحة تسجيل دخول",
     "near_empty_page": "جاءت الصفحة شبه فارغة",
+    "credentials_unavailable": "تعذّرت قراءة حساب الاختبار المحفوظ. أعد حفظه لفحص الصفحات الخاصة",
+    "request_budget": "بلغ الفحص الحد الأقصى للطلبات قبل اكتمال الاختبارات",
+    "login_failed": "تعذّر تأكيد تسجيل الدخول، فاقتصر الفحص على الصفحات العامة",
     "root_page_unreachable": "تعذر تحميل الصفحة",
     "some_pages_unreachable": "تعذر تحميل بعض الصفحات",
     "few_interactive_elements": (
@@ -670,7 +710,7 @@ def persona_reason_ar(reason: str | None) -> str | None:
             return None
         level = "محدودة" if suffix.group(2) == "limited" else "محظورة"
         code = f" ({suffix.group(3)})" if suffix.group(3) else ""
-        return (f"{head} كانت التغطية {level}{code}، فلم تُجرَّب "
+        return ar_digits(f"{head} كانت التغطية {level}{code}، فلم تُجرَّب "
                 "الصفحات خلف البوابة/جدار تسجيل الدخول أو بعد حدّ "
                 "الصفحات.")
     for pattern, template in _PERSONA_REASON_PATTERNS:
@@ -678,7 +718,7 @@ def persona_reason_ar(reason: str | None) -> str | None:
             continue
         match = pattern.match(text)
         if match:
-            return template.format(*match.groups())
+            return ar_digits(template.format(*match.groups()))
     return None
 
 
@@ -725,7 +765,7 @@ def load_verdict_ar(verdict: str | None) -> str | None:
     for pattern, template in _LOAD_VERDICT_PATTERNS:
         found = pattern.match(text)
         if found:
-            return template.format(*found.groups()) + aborted
+            return ar_digits(template.format(*found.groups()) + aborted)
     return None
 
 
@@ -862,8 +902,8 @@ _TITLE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     (re.compile(r"^Missing security headers: (.+)$"),
      lambda m: f"ترويسات أمان مفقودة: {m.group(1)}"),
     (re.compile(r"^Cookie '(.+)' missing flags \((.+)\)$"),
-     lambda m: (f"ملف تعريف الارتباط {_q(m.group(1))} تنقصه أعلام "
-                f"({m.group(2)})")),
+     lambda m: (f"ملف تعريف الارتباط {_q(m.group(1))} تنقصه خصائص الأمان "
+                f"({m.group(2).replace('no ', '')})")),
     (re.compile(r"^Mixed content: (\d+) resource\(s\) loaded over "
                 r"plain HTTP on an HTTPS page$"),
      lambda m: (f"محتوى مختلط: {m.group(1)} مورد يُحمَّل عبر HTTP "
@@ -871,7 +911,7 @@ _TITLE_PATTERNS: list[tuple[re.Pattern, Any]] = [
     (re.compile(r"^Possible exposed secret in public JavaScript "
                 r"\((.+)\) at (.+)$"),
      lambda m: (f"سرّ يُحتمل انكشافه في JavaScript عام "
-                f"({m.group(1)}) في {m.group(2)}")),
+                f"({'تعيين مفتاح واجهة برمجة' if m.group(1) == 'generic API key assignment' else m.group(1)}) في {m.group(2)}")),
 ]
 
 _GROUP_SUFFIX = re.compile(
@@ -881,7 +921,7 @@ _GROUP_SUFFIX = re.compile(
 def translate_finding_title(title: Any) -> str | None:
     """Arabic title for a known engine template, else None.
 
-    The aggregate group suffix ("— N instances on M page(s)",
+    The aggregate group suffix ("— N instances on M pages",
     appended by finalize_group_titles) is translated separately so
     grouped titles still match their base template.
     """
@@ -894,6 +934,12 @@ def translate_finding_title(title: Any) -> str | None:
         text = grouped.group(1)
         suffix = (f" — {grouped.group(2)} حالة في "
                   f"{grouped.group(3)} صفحة")
+    narrow = re.fullmatch(r"Layout breaks at (\d+)px device width: page scrolls sideways by (\d+)px", text)
+    if narrow:
+        return f"تمرير أفقي بمقدار {narrow[2]} بكسل عند عرض {narrow[1]} بكسل" + suffix
+    clipped = re.fullmatch(r"Text cut off at (\d+)% text size on (\d+) element\(s\) \(font scaling\)", text)
+    if clipped:
+        return f"اقتطاع النص عند تكبيره إلى {clipped[1]}٪ في {clipped[2]} من العناصر" + suffix
     for pattern, builder in _TITLE_PATTERNS:
         match = pattern.match(text)
         if match:
@@ -907,7 +953,7 @@ def localized_title(lang: str, title: Any) -> str:
     if normalize_lang(lang) == "ar":
         translated = translate_finding_title(title)
         if translated:
-            return translated
+            return ar_digits(translated)
     return str(title or "")
 
 
@@ -978,4 +1024,4 @@ def summary_line_ar(report: dict[str, Any]) -> str:
     clarity = report.get("clarity_score")
     if health is not None and clarity is not None:
         parts.append(f"الصحة {health}/100، الوضوح {clarity}/100")
-    return "؛ ".join(parts) + "."
+    return ar_digits("؛ ".join(parts) + ".")

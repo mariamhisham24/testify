@@ -118,6 +118,13 @@ def serialize_domain(domain: Domain) -> dict[str, Any]:
         "verification_method": domain.verification_method,
         "verified_at": domain.verified_at.isoformat() if domain.verified_at else None,
         "created_at": domain.created_at.isoformat() if domain.created_at else None,
+        # Test-account state only — never the username or password.
+        "has_test_account": bool(domain.test_account_ciphertext),
+        "test_account_login_url": domain.test_account_login_url,
+        "test_account_saved_at": (
+            domain.test_account_saved_at.isoformat()
+            if domain.test_account_saved_at else None
+        ),
         "verification": {
             "method": "well_known",
             "well_known_url": f"https://{domain.hostname}{WELL_KNOWN_PATH}",
@@ -292,3 +299,147 @@ async def verify_domain(
     db.commit()
     db.refresh(domain)
     return domain
+
+
+# ---------------------------------------------------------------------------
+# Saved test account (authenticated scans, verified domains only)
+# ---------------------------------------------------------------------------
+
+def _validate_login_url(domain: Domain, raw: str | None) -> str | None:
+    """Optional login page: path on this domain, or full URL on it.
+
+    Credentials must never be typed into another host, so anything
+    pointing elsewhere is refused at save time, not at scan time.
+    """
+    value = (raw or "").strip()
+    if not value:
+        return None
+    if value.startswith("/") and not value.startswith("//"):
+        if any(ch in value for ch in " \t\r\n"):
+            raise HTTPException(status_code=422, detail="Login URL is not valid")
+        return f"https://{domain.hostname}{value}"
+    parts = urlsplit(value)
+    if (
+        parts.scheme != "https"
+        or (parts.hostname or "").lower() != domain.hostname
+        or parts.username or parts.password or parts.port
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Login URL must be a page on this verified domain",
+        )
+    return value
+
+
+def save_test_account(
+    db: Session,
+    user: User,
+    domain_id: str,
+    *,
+    username: str,
+    password: str,
+    login_url: str | None = None,
+    settings: Any = None,
+) -> Domain:
+    """Save/replace the test account for a verified domain.
+
+    Verified-only is the whole point: credentials are only ever
+    used on a site the owner proved is theirs. The password is
+    encrypted before it touches the database and is never echoed.
+    """
+    from app.config import settings as default_settings
+    from app.security.credentials import (
+        CredentialKeyMissing,
+        encrypt_credentials,
+    )
+
+    settings = settings or default_settings
+    domain = get_own_domain(db, user.id, domain_id)
+    if not domain.is_verified:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Verify this domain first. A test account can only be "
+                "saved for a domain you have proven you own."
+            ),
+        )
+    username = (username or "").strip()
+    if not username or not password:
+        raise HTTPException(
+            status_code=422,
+            detail="Enter the test account username/email and password",
+        )
+    clean_login_url = _validate_login_url(domain, login_url)
+    try:
+        ciphertext = encrypt_credentials(
+            settings.CREDENTIALS_ENCRYPTION_KEY, username, password
+        )
+    except CredentialKeyMissing as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Test accounts are not enabled on this server yet",
+        ) from exc
+    domain.test_account_ciphertext = ciphertext
+    domain.test_account_login_url = clean_login_url
+    domain.test_account_saved_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(domain)
+    logger.info("test account saved for verified domain %s", domain.hostname)
+    return domain
+
+
+def remove_test_account(db: Session, user: User, domain_id: str) -> Domain:
+    domain = get_own_domain(db, user.id, domain_id)
+    domain.test_account_ciphertext = None
+    domain.test_account_login_url = None
+    domain.test_account_saved_at = None
+    db.commit()
+    db.refresh(domain)
+    logger.info("test account removed for domain %s", domain.hostname)
+    return domain
+
+
+def get_test_account_credentials(
+    db: Session,
+    user_id: str,
+    hostname: str,
+    *,
+    settings: Any = None,
+) -> tuple[str, str, str | None] | None:
+    """(username, password, login_url) for a verified domain, or None.
+
+    Return None for absent or unverified accounts. An unreadable saved
+    account raises CredentialDecryptError so the caller can flag coverage.
+    """
+    from app.config import settings as default_settings
+    from app.security.credentials import (
+        CredentialDecryptError,
+        CredentialKeyMissing,
+        decrypt_credentials,
+    )
+
+    settings = settings or default_settings
+    domain = (
+        db.query(Domain)
+        .filter(
+            Domain.user_id == user_id,
+            Domain.hostname == hostname.lower(),
+            Domain.is_verified.is_(True),
+            Domain.test_account_ciphertext.isnot(None),
+        )
+        .first()
+    )
+    if domain is None or not domain.test_account_ciphertext:
+        return None
+    try:
+        username, password = decrypt_credentials(
+            settings.CREDENTIALS_ENCRYPTION_KEY,
+            domain.test_account_ciphertext,
+        )
+    except (CredentialDecryptError, CredentialKeyMissing):
+        logger.warning(
+            "saved test account for %s could not be decrypted; "
+            "scanning unauthenticated", domain.hostname,
+        )
+        raise CredentialDecryptError("Saved test account unavailable") from None
+    return username, password, domain.test_account_login_url

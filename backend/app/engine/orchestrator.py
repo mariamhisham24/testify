@@ -74,7 +74,9 @@ from app.engine.device_checks import (
     run_device_font_checks,
 )
 from app.engine.live import LiveFrameSink
+from app.engine.login import TestAccountCredentials, perform_login
 from app.engine.runtime_checks import runtime_findings_from_handle
+from app.engine.scope import mode_checks
 from app.engine.security_checks import security_findings
 from app.engine.loadtest import LoadProfile, LoadResult, run_load_test
 from app.engine.scoring import compute_scores
@@ -89,7 +91,7 @@ from app.engine.guardrails import (
     validate_target_url,
 )
 from app.engine.personas import PersonaContext, classify_element, run_persona
-from app.engine.runner import BrowserRunner, pass_entry_gate, sanitize_url
+from app.engine.runner import BrowserRunner, RequestBudget, pass_entry_gate, sanitize_url
 from app.engine.schemas import (
     ADVERSARIAL_PERSONAS,
     DESKTOP,
@@ -652,7 +654,7 @@ async def _emit(progress: ProgressCallback | None, event: dict[str, Any]) -> Non
 
 
 
-async def _security_audit_handle(handle: Any, page_url: str) -> list[Finding]:
+async def _security_audit_handle(handle: Any, page_url: str, actions=None) -> list[Finding]:
     """Passive security audit on an already-loaded page.
 
     Fetches up to 5 same-origin public scripts (bounded size) to
@@ -680,13 +682,16 @@ async def _security_audit_handle(handle: Any, page_url: str) -> list[Finding]:
     except Exception:
         script_texts = {}
     try:
-        return security_findings(
+        findings = security_findings(
             page_url=page_url,
             headers=getattr(handle, "last_document_headers", {}) or {},
             set_cookies=getattr(handle, "last_set_cookies", []) or [],
             resource_urls=[r.url for r in getattr(handle, "requests", [])],
             script_texts=script_texts,
         )
+        if actions is not None:
+            actions.add("security")
+        return findings
     except Exception:
         # Passive audit must never sink the scan.
         logger.exception("security audit failed for %s", page_url)
@@ -710,6 +715,8 @@ async def run_scan(
     rag_search: RagSearch | None = None,
     verify_concurrency: int = 2,
     live_dir: str | None = None,
+    login_credentials: TestAccountCredentials | None = None,
+    credentials_unavailable: bool = False,
 ) -> ScanOutcome:
     """Run one full scan. ``domain_verified`` is a server-derived fact
     (domains table); ``is_local_demo``, if passed, must agree with the
@@ -739,18 +746,30 @@ async def run_scan(
         domain_verified=domain_verified,
         is_local_demo=root_target.is_local_demo,
     )
-    if load_profile is not None and not (
+    if login_credentials is not None and not (
         domain_verified or root_target.is_local_demo
+    ):
+        # Credentials are only ever used on a proven-owned domain.
+        # The service layer already gates this; refuse here too so
+        # no caller can type a saved password into a stranger's site.
+        raise PolicyViolation(
+            detail="test-account login requested for unverified domain",
+            user_message=(
+                "A saved test account can only be used on a domain "
+                "you have verified ownership of."
+            ),
+        )
+    if load_profile is not None and not root_target.is_local_demo and (
+        not domain_verified or config.mode.value != "full_chaos"
     ):
         # Load testing is gated harder than the scan mode: proven
         # ownership or our own demo, never a Safe Live public site.
         # The service layer 403s this before queueing; refuse here
         # too so no caller can bypass it.
         raise PolicyViolation(
-            detail="load test requested for unverified non-demo target",
+            detail="load test requires verified Full Chaos on non-demo targets",
             user_message=(
-                "Load testing is only available for domains you have "
-                "verified ownership of."
+                "Load testing requires Full Chaos on a verified domain."
             ),
         )
 
@@ -807,6 +826,16 @@ async def run_scan(
 
     live_task = asyncio.create_task(live_loop()) if live_sink else None
 
+    # Authenticated test-account session, established before
+    # discovery and shared by every runner (personas + verifier
+    # replays) so findings behind the login verify 2/2 as well.
+    auth_state: dict[str, Any] | None = None
+    authenticated: bool | None = None
+    login_failed = credentials_unavailable
+    if credentials_unavailable:
+        authenticated = False
+    budget = RequestBudget(policy.max_requests_per_scan)
+
     def make_runner(*, with_storage: bool = True) -> Any:
         if runner_factory is not None:
             runner = runner_factory(config, policy, root_target)
@@ -814,6 +843,8 @@ async def run_scan(
                 # Verification replays must not write evidence files:
                 # the original finding already carries its screenshot.
                 runner.storage_dir = None
+            if auth_state is not None:
+                runner.storage_state = auth_state
         else:
             runner = BrowserRunner(
                 config,
@@ -823,7 +854,10 @@ async def run_scan(
                 storage_dir=storage_dir if with_storage else None,
                 resolver=resolver,
                 executable_path=executable_path or None,
+                storage_state=auth_state,
             )
+        if isinstance(runner, BrowserRunner):
+            runner.budget = budget
         runners.append(runner)
         return runner
 
@@ -833,10 +867,13 @@ async def run_scan(
         mode=config.mode.value,
         is_local_demo=root_target.is_local_demo,
     )
+    if credentials_unavailable:
+        outcome.errors.append("Saved test account unavailable. Only public pages were checked.")
     include_overflow_in_static = PersonaName.RTL_BREAKER not in config.personas
     pages: list[DiscoveredPage] = []
     ux_findings: list[Finding] = []
     ux_errors: list[str] = []
+    actions: set[str] = set()
     ux_started = time.monotonic()
 
     def time_left() -> float:
@@ -865,6 +902,34 @@ async def run_scan(
     seen_fingerprints: set[str] = set()
     runner = make_runner()
     try:
+        if login_credentials is not None:
+            await emit(
+                {
+                    "stage": "login",
+                    "message": "Logging in with the saved test account",
+                    "percent": 10,
+                },
+            )
+            login_result = await perform_login(
+                runner, root_target.url, login_credentials,
+            )
+            if login_result.ok and login_result.storage_state:
+                auth_state = login_result.storage_state
+                authenticated = True
+                runner.storage_state = auth_state
+                # Repro step 0 for everything found behind the
+                # login — named, never with the credentials.
+                gate_steps_all.append(
+                    "Logged in with the saved test account")
+            else:
+                authenticated = False
+                login_failed = True
+                outcome.errors.append(
+                    "test-account login failed "
+                    f"({login_result.reason or 'login_error'}); "
+                    "scan continued unauthenticated, pages behind "
+                    "the login were not checked"
+                )
         queue: list[tuple[int, int, str]] = [(0, 0, root_target.url)]  # (-priority, depth, url)
         seen_urls: set[str] = {normalize_discovered_url(root_target.url, root_target.url) or root_target.url}
         # Attempt cap: blocked/skipped pages may be replaced by the
@@ -1009,10 +1074,11 @@ async def run_scan(
                         )
                         page_findings.extend(runtime_findings_from_handle(
                             handle, page_url=url, viewport=viewport))
+                        actions.add("ux")
                         if depth == 0 and viewport.name == "desktop":
                             # Passive security audit, root page only.
                             page_findings.extend(
-                                await _security_audit_handle(handle, url))
+                                await _security_audit_handle(handle, url, actions))
                         if page_findings:
                             # One viewport screenshot per audited
                             # page/viewport, shared by its findings:
@@ -1211,7 +1277,7 @@ async def run_scan(
                     )
                     continue
                 ctx = PersonaContext(
-                    config=config, policy=policy, target=page_target, runner=runner
+                    config=config, policy=policy, target=page_target, runner=runner, actions=actions
                 )
                 result = await persona_runner(name, ctx)
                 merged.findings.extend(result.findings)
@@ -1520,6 +1586,10 @@ async def run_scan(
         coverage_facts,
         discovery_capped=discovery_capped,
         queued_pages=queued_pages,
+        authenticated=authenticated,
+        login_failed=login_failed,
+        credentials_unavailable=credentials_unavailable,
+        budget_exceeded=budget.exceeded,
     )
     assigned_pages[PersonaName.SECURITY_AUDITOR.value] = [
         {"url": sanitize_url(pages[0].url), "has_form": pages[0].has_form,
@@ -1540,13 +1610,17 @@ async def run_scan(
     coverage_blocked = outcome.coverage["level"] == "blocked"
 
     load_result: LoadResult | None = None
+    safe = config.mode.value == "safe_live" and not root_target.is_local_demo
+    load_status = "safe" if safe else "off"
     if load_profile is not None and coverage_blocked:
+        load_status = "blocked"
         # Never load-test a wall: the numbers would describe the
         # bot check, not the site.
         outcome.errors.append(
             "load test skipped: site blocked the audit browser "
             f"({outcome.coverage.get('blocked_reason')})")
     elif load_profile is not None and time_left() > 0:
+        load_status = "failed"
         await emit(
             {"stage": "load_test", "message": "Running load test", "percent": 92},
         )
@@ -1561,6 +1635,10 @@ async def run_scan(
                 progress=progress,
             )
             outcome.load_result = load_result.to_dict()
+            if load_result.total_requests:
+                load_status = "stopped" if load_result.aborted else "ran"
+            else:
+                load_status = "unknown"
             outcome.breaking_point_vus = load_result.breaking_point_vus
             outcome.p95_latency_ms = load_result.peak_p95_ms
             outcome.error_rate = round(load_result.overall_error_rate, 4)
@@ -1572,8 +1650,14 @@ async def run_scan(
                 f"load test failed: {type(exc).__name__}: {exc}"[:300]
             )
     elif load_profile is not None:
+        load_status = "limit"
         outcome.errors.append("load test skipped: scan timeout reached")
 
+    outcome.coverage["mode_checks"] = mode_checks(
+        actions, {name.name for name in config.personas}, safe=safe,
+        blocked=coverage_blocked, capped=capped, limited=budget.exceeded or time_left() <= 0,
+        authenticated=authenticated, unavailable=credentials_unavailable, load_status=load_status,
+    )
     scores = compute_scores(outcome.verified_findings, load_result=load_result)
     coverage_text = coverage_verdict_text(outcome.coverage)
     if coverage_blocked:

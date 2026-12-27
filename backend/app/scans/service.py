@@ -28,6 +28,8 @@ the in-DB status counts already assume that model.
 
 from __future__ import annotations
 
+from app.engine.scope import scope_rows
+
 import asyncio
 import logging
 import re
@@ -50,7 +52,10 @@ from app.engine.guardrails import (
     policy_for_mode,
     validate_target_url,
 )
+from app.security.credentials import CredentialDecryptError
+from app.domains.service import get_test_account_credentials
 from app.engine.live import read_live_meta
+from app.engine.login import TestAccountCredentials
 from app.engine.loadtest import LoadProfile
 from app.engine.orchestrator import ScanExecutionError, ScanOutcome, run_scan
 from app.engine.runner import BrowserLaunchError, PlaywrightNotInstalledError
@@ -82,6 +87,12 @@ MAX_DISCARDED_TRACE = 50
 MAX_VISION_IMAGES = 2
 MAX_VISION_SUGGESTIONS = 10
 DEFAULT_VISION_TIMEOUT_S = 45.0
+# Per-scan PRD cap. Matches the extraction budget in
+# app.requirements.core (criteria come from at most this much
+# text); a bigger document must be trimmed by the customer, not
+# silently truncated here.
+MAX_PRD_CHARS = 60_000
+MIN_PRD_CHARS = 10
 
 
 class LoadTestOptions(BaseModel):
@@ -111,11 +122,40 @@ class ScanCreateRequest(BaseModel):
     target_url: str = Field(min_length=1, max_length=2048)
     mode: ScanMode = ScanMode.SAFE_LIVE
     max_pages: int = Field(default=3, ge=1, le=10)
-    personas: list[PersonaName] | None = Field(default=None, max_length=6)
+    # 5 adversarial personas + UX + Security auditors (frontend sends all 7)
+    personas: list[PersonaName] | None = Field(default=None, max_length=7)
     viewports: list[str] | None = Field(default=None, max_length=3)
     # Optional HTTP load test (Phase 5). Default off; honoured only
     # for verified domains / the local demo, else 403 in create_scan.
     load_test: LoadTestOptions | None = None
+    # Optional PRD for THIS scan's target only: pasted text, or
+    # text the client read from an uploaded .md/.txt file. Stored
+    # on the scan row tied to the target hostname; requirement
+    # coverage for this scan reads it and nothing else. It is
+    # never reused for another site and never echoed back.
+    prd_text: str | None = Field(default=None, max_length=MAX_PRD_CHARS)
+    prd_title: str | None = Field(default=None, max_length=255)
+
+    @field_validator("prd_text")
+    @classmethod
+    def _prd_text_meaningful(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        text = value.strip()
+        if not text:
+            return None
+        if len(text) < MIN_PRD_CHARS:
+            raise ValueError(
+                "prd_text is too short to contain requirements; "
+                f"paste at least {MIN_PRD_CHARS} characters or omit it")
+        return text
+
+    @field_validator("prd_title")
+    @classmethod
+    def _prd_title_clean(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
 
     @field_validator("personas")
     @classmethod
@@ -325,13 +365,11 @@ def create_scan(
 
     load_profile: LoadProfile | None = None
     if payload.load_test is not None:
-        if not (domain_verified or target.is_local_demo):
+        if not target.is_local_demo and (not domain_verified or payload.mode.value != "full_chaos"):
             raise HTTPException(
                 status_code=403,
                 detail=(
-                    "Load testing is only available for domains you "
-                    "have verified ownership of. Verify the domain "
-                    "first; unverified sites are never load tested."
+                    "Load testing requires Full Chaos on a verified domain."
                 ),
             )
         try:
@@ -376,7 +414,23 @@ def create_scan(
             "domain_verified": domain_verified,
             "hostname": target.hostname,
             "load_test": load_profile.to_dict() if load_profile else None,
+            # Metadata only — the PRD text lives in its own column,
+            # never duplicated into checks_config.
+            "prd": (
+                {
+                    "provided": True,
+                    "title": payload.prd_title,
+                    "hostname": target.hostname,
+                    "chars": len(payload.prd_text),
+                    "source": "per_scan",
+                }
+                if payload.prd_text
+                else None
+            ),
         },
+        prd_text=payload.prd_text,
+        prd_title=payload.prd_title if payload.prd_text else None,
+        prd_hostname=target.hostname if payload.prd_text else None,
         trace_logs=[],
     )
     db.add(scan)
@@ -458,13 +512,18 @@ def _config_from_scan(scan: Scan) -> ScanConfig:
     )
 
 
-def make_rag_search(db: Session, user_id: str | None = None):
+def make_rag_search(
+    db: Session, user_id: str | None = None,
+    hostname: str | None = None,
+):
     """RAG lookup for citation enrichment, tenant-scoped.
 
     Searches platform knowledge (``standards``/``fixes``,
-    user_id IS NULL) plus — when ``user_id`` is given — that user's
-    own ``prd`` documents, and only theirs: another tenant's PRD is
-    never retrievable here, mirroring app.rag.router's isolation.
+    user_id IS NULL) plus — when ``user_id`` AND ``hostname`` are
+    given — that user's own ``prd`` documents saved for that exact
+    hostname, and only theirs: another tenant's PRD, and a PRD
+    saved for a different website, are never retrievable here.
+    Legacy PRD chunks with no hostname are not used for any scan.
     Each side gets its own top-3 query so a strong platform match
     cannot crowd the user's document out of the candidate set (or
     vice versa); app.engine.enrich ranks the merged hits and labels
@@ -519,10 +578,11 @@ def make_rag_search(db: Session, user_id: str | None = None):
             RagDocument.user_id.is_(None)
             & RagDocument.namespace.in_(("standards", "fixes"))
         )
-        if user_id:
+        if user_id and hostname:
             hits += top_pool(
                 (RagDocument.user_id == user_id)
                 & (RagDocument.namespace == "prd")
+                & (RagDocument.hostname == hostname.lower())
             )
         # Advanced RAG: BM25 keyword rerank over a synonym-rewritten
         # query (app.rag.advanced), measured in backend/rag_eval.
@@ -536,6 +596,58 @@ def make_rag_search(db: Session, user_id: str | None = None):
 def make_platform_rag_search(db: Session):
     """Back-compat alias: platform-only search (no user documents)."""
     return make_rag_search(db)
+
+
+def prd_metadata(scan: Scan) -> dict[str, Any] | None:
+    """Customer-safe PRD metadata for a scan (never the text)."""
+    text = getattr(scan, "prd_text", None)
+    if text:
+        return {
+            "provided": True,
+            "title": getattr(scan, "prd_title", None),
+            "hostname": getattr(scan, "prd_hostname", None),
+            "chars": len(text),
+            "source": "per_scan",
+        }
+    stored = (scan.checks_config or {}).get("prd")
+    return stored if isinstance(stored, dict) else None
+
+
+def prd_for_scan(
+    db: Session, scan: Scan, hostname: str | None,
+) -> tuple[str, str | None, str] | None:
+    """(text, title, source) of the PRD that belongs to this scan.
+
+    Per-scan text supplied at creation wins. Otherwise a saved PRD
+    is used only when it was saved for this exact hostname by this
+    tenant. Legacy global uploads (hostname NULL) and documents
+    for other websites are never reused — that reuse is exactly
+    what made coverage judge one site by another site's document.
+    """
+    text = (getattr(scan, "prd_text", None) or "").strip()
+    if text:
+        return text[:MAX_PRD_CHARS], getattr(scan, "prd_title", None), \
+            "per_scan"
+    if not scan.user_id or not hostname:
+        return None
+    from app.db.models import RagDocument
+
+    rows = (
+        db.query(RagDocument)
+        .filter(
+            RagDocument.user_id == scan.user_id,
+            RagDocument.namespace == "prd",
+            RagDocument.hostname == hostname.lower(),
+        )
+        .order_by(RagDocument.created_at)
+        .limit(200)
+        .all()
+    )
+    saved = "\n\n".join(row.content for row in rows).strip()
+    if not saved:
+        return None
+    title = rows[0].title if rows else None
+    return saved[:MAX_PRD_CHARS], title, "saved_for_domain"
 
 
 # ---------------------------------------------------------------------------
@@ -818,6 +930,26 @@ async def execute_scan(
                         "reason": "domain no longer verified at execution time",
                     }
                 )
+        # Saved test account: only for a domain still verified at
+        # execution time, decrypted in memory here and handed to
+        # the engine. Never stored in checks_config/trace/report.
+        # Safe Live on an unverified site never sees credentials.
+        login_credentials = None
+        credentials_unavailable = False
+        if domain_verified and scan.user_id and checks.get("hostname"):
+            try:
+                saved = get_test_account_credentials(
+                    db, scan.user_id, str(checks["hostname"]),
+                    settings=settings,
+                )
+            except CredentialDecryptError:
+                saved = None
+                credentials_unavailable = True
+            if saved is not None:
+                login_credentials = TestAccountCredentials(
+                    username=saved[0], password=saved[1],
+                    login_url=saved[2],
+                )
         try:
             outcome = await orchestrator(
                 _config_from_scan(scan),
@@ -829,10 +961,15 @@ async def execute_scan(
                 executable_path=settings.CHROMIUM_EXECUTABLE_PATH or None,
                 progress=on_progress,
                 load_profile=load_profile,
-                # Tenant-scoped: platform standards/fixes + this
-                # user's own PRD docs (never another tenant's).
-                rag_search=make_rag_search(db, user_id=scan.user_id),
+                # Tenant- and site-scoped: platform standards/fixes
+                # + this user's PRD docs saved for this hostname
+                # (never another tenant's, never another site's).
+                rag_search=make_rag_search(
+                    db, user_id=scan.user_id,
+                    hostname=str(checks.get("hostname") or "") or None),
                 live_dir=str(live_dir_for(scan.id, settings)),
+                login_credentials=login_credentials,
+                **({"credentials_unavailable": True} if credentials_unavailable else {}),
             )
         except (ScanExecutionError, PlaywrightNotInstalledError, BrowserLaunchError,
                 TargetValidationError, PolicyViolation) as exc:
@@ -932,42 +1069,41 @@ async def execute_scan(
                 timeout_s=vision_timeout_s,
             )
         )
-        # Requirement coverage: the user's own PRD becomes the test
-        # plan. Tenant-scoped docs only; failure here never fails
-        # the scan, and absence of docs simply skips the section.
+        # Requirement coverage: this scan's own PRD becomes the
+        # test plan — the text supplied at creation for this
+        # target, or a saved PRD for this exact hostname. Never a
+        # global document reused across sites. Failure here never
+        # fails the scan; absence of a PRD skips the section.
         try:
-            if scan.user_id:
-                from app.db.models import RagDocument
+            hostname = str(checks.get("hostname") or "") or None
+            prd = prd_for_scan(db, scan, hostname)
+            if prd is not None:
                 from app.requirements.core import (
                     evaluate_coverage, extract_criteria)
 
-                doc_rows = (
-                    db.query(RagDocument)
-                    .filter(RagDocument.user_id == scan.user_id,
-                            RagDocument.namespace == "prd")
-                    .order_by(RagDocument.created_at)
-                    .limit(200)
-                    .all()
-                )
-                prd_text = "\n\n".join(
-                    row.content for row in doc_rows)[:60000]
-                if prd_text.strip():
-                    criteria, meta = await asyncio.to_thread(
-                        extract_criteria, prd_text, settings=settings)
-                    if criteria:
-                        trace.append(evaluate_coverage(
-                            criteria,
-                            verified_findings=[
-                                {"title": f.title,
-                                 "persona": f.persona.value,
-                                 "evidence": f.evidence}
-                                for f in outcome.verified_findings
-                            ],
-                            persona_outcomes=outcome.persona_outcomes,
-                            pages_visited=outcome.pages_visited,
-                            load_ran=outcome.load_result is not None,
-                            extraction_meta=meta,
-                        ))
+                prd_text, prd_title, prd_source = prd
+                criteria, meta = await asyncio.to_thread(
+                    extract_criteria, prd_text, settings=settings)
+                if criteria:
+                    trace.append(evaluate_coverage(
+                        criteria,
+                        verified_findings=[
+                            {"title": f.title,
+                             "persona": f.persona.value,
+                             "evidence": f.evidence}
+                            for f in outcome.verified_findings
+                        ],
+                        persona_outcomes=outcome.persona_outcomes,
+                        pages_visited=outcome.pages_visited,
+                        load_ran=outcome.load_result is not None,
+                        extraction_meta=meta,
+                        prd={
+                            "title": prd_title,
+                            "hostname": hostname,
+                            "chars": len(prd_text),
+                            "source": prd_source,
+                        },
+                    ))
         except Exception:
             logger.exception(
                 "requirement coverage failed for scan %s", scan_id)
@@ -1096,6 +1232,7 @@ def serialize_scan(scan: Scan, *, include_bugs: bool = False,
             else None
         ),
         "coverage": coverage,
+        "mode_checks": scope_rows(coverage),
         "persona_outcomes": persona_outcomes,
         "triage": next(
             (entry for entry in reversed(trace)
@@ -1103,6 +1240,11 @@ def serialize_scan(scan: Scan, *, include_bugs: bool = False,
              and entry.get("type") == "triage"),
             None,
         ),
+        # PRD metadata only (title/hostname/size/source); the text
+        # itself is never returned. requirement_coverage below
+        # carries per-criterion pass/fail/not_tested + source
+        # quotes extracted from that document.
+        "prd": prd_metadata(scan),
         "requirement_coverage": next(
             (entry for entry in reversed(trace)
              if isinstance(entry, dict)

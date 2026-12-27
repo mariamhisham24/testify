@@ -296,7 +296,8 @@ def test_citation_standard_wins_near_tie_your_doc_wins_clearly():
     enriched = run(enrich_finding(finding(), rag_search=clear_win))
     assert enriched.evidence["citation_source"] == "your_doc"
     assert enriched.rag_citation.startswith("Your document")
-    assert enriched.evidence["citation_score"] > 0.78
+    # Retrieval scores are internal metadata: never stored.
+    assert "citation_score" not in enriched.evidence
     # Template fix code is still preferred over retrieved prose.
     assert "Idempotency-Key" in enriched.fix_snippet
 

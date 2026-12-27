@@ -529,3 +529,16 @@ def test_orchestrator_load_gate_and_parallel_verification_order():
     assert active["peak"] >= 2  # replays actually overlapped
     assert parallel.health_score == sequential.health_score
     assert parallel.clarity_score == sequential.clarity_score
+
+
+def test_scan_create_accepts_all_seven_components():
+    # Regression: frontend sends 5 personas + UX + Security auditors;
+    # ScanCreateRequest capped personas at 6 and rejected every scan.
+    from app.engine.schemas import PersonaName
+    from app.scans.service import ScanCreateRequest
+
+    payload = ScanCreateRequest(
+        target_url="https://example.com/",
+        personas=list(PersonaName),
+    )
+    assert len(payload.personas) == 7
