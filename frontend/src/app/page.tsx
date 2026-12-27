@@ -307,21 +307,21 @@ export default function Home() {
 
           {/* Full Chaos */}
           <Reveal delay={120} className="h-full">
-            <article className="hover-lift relative flex h-full flex-col overflow-hidden rounded-2xl border-2 border-accent/50 bg-[#f7fee7] p-7 text-[#1a2e05] shadow-[0_12px_36px_-24px_rgba(101,163,13,0.45)] sm:p-9">
+            <article className="hover-lift relative flex h-full flex-col overflow-hidden rounded-2xl border-2 border-accent/50 bg-[#f7fee7] p-7 text-[#1a2e05] dark:bg-[#16220f] dark:text-[#eef7e0] shadow-[0_12px_36px_-24px_rgba(101,163,13,0.45)] sm:p-9">
               <div className="absolute inset-x-0 top-0 h-1 bg-accent" aria-hidden />
               <div className="relative flex flex-wrap items-center justify-between gap-3">
-                <h3 className="flex items-center gap-3 text-2xl font-semibold tracking-tight text-[#3f6212]">
+                <h3 className="flex items-center gap-3 text-2xl font-semibold tracking-tight text-[#3f6212] dark:text-[#c8ff4d]">
                   <ModeIcon mode="full_chaos" size={26} />
                   {t("safety.chaos.title")}
                 </h3>
-                <span className="rounded-full border border-[#c8ff4d]/35 bg-[#c8ff4d]/10 px-3 py-1 text-xs font-semibold text-[#3f6212]">
+                <span className="rounded-full border border-[#c8ff4d]/35 bg-[#c8ff4d]/10 px-3 py-1 text-xs font-semibold text-[#3f6212] dark:text-[#c8ff4d]">
                   {t("mode.full_chaos.tag")}
                 </span>
               </div>
-              <p className="relative mt-3 text-sm leading-relaxed text-[#4d5b3a]">{t("safety.chaos.body")}</p>
-              <ul className="relative mt-6 space-y-3 border-t border-[#d9f99d] pt-6">
+              <p className="relative mt-3 text-sm leading-relaxed text-[#4d5b3a] dark:text-[#b9c4b2] dark:text-[#b9c4b2]">{t("safety.chaos.body")}</p>
+              <ul className="relative mt-6 space-y-3 border-t border-[#d9f99d] pt-6 dark:border-[#2c3a2c]">
                 {(["modes.chaos.point1", "modes.chaos.point2", "modes.chaos.point3"] as TKey[]).map((point) => (
-                  <li key={point} className="flex items-start gap-3 text-[15px] text-[#1a2e05]">
+                  <li key={point} className="flex items-start gap-3 text-[15px] text-[#1a2e05] dark:text-[#eef7e0]">
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-sm font-bold" style={{ backgroundColor: "#a3e635", color: "#0a0a0a" }} aria-hidden>✓</span>
                     {t(point)}
                   </li>
@@ -428,19 +428,19 @@ export default function Home() {
 
       {/* 3. Benchmark Proof Strip */}
       <section className="bg-bg px-4 py-10 sm:px-6 lg:py-14">
-        <div className="mx-auto w-full max-w-7xl rounded-2xl border border-[#d9f99d] bg-[#f7fee7] px-6 py-8 text-[#1a2e05] shadow-[0_12px_36px_-24px_rgba(101,163,13,0.4)] sm:px-10 sm:py-10">
+        <div className="mx-auto w-full max-w-7xl rounded-2xl border border-[#d9f99d] bg-[#f7fee7] px-6 py-8 text-[#1a2e05] dark:border-[#2c3a2c] dark:bg-[#16220f] dark:text-[#eef7e0] shadow-[0_12px_36px_-24px_rgba(101,163,13,0.4)] sm:px-10 sm:py-10">
           <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <h2 className="text-xl font-semibold tracking-tight text-[#1a2e05] sm:text-2xl">{t("proof.title")}</h2>
-            <p className="text-[13px] leading-relaxed text-[#4d5b3a]">{t("proof.note")}</p>
+            <h2 className="text-xl font-semibold tracking-tight text-[#1a2e05] dark:text-[#eef7e0] sm:text-2xl">{t("proof.title")}</h2>
+            <p className="text-[13px] leading-relaxed text-[#4d5b3a] dark:text-[#b9c4b2]">{t("proof.note")}</p>
           </div>
           <dl className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
             {proof.map((item, i) => (
               <Reveal key={item.label} delay={i * 80}>
-                <div className="border-[#d9f99d] p-2 sm:border-s sm:ps-6 sm:first:border-s-0 sm:first:ps-2">
-                  <dd className="tnum text-4xl font-bold tracking-tight text-[#1a2e05] sm:text-5xl">
+                <div className="border-[#d9f99d] p-2 dark:border-[#2c3a2c] sm:border-s sm:ps-6 sm:first:border-s-0 sm:first:ps-2">
+                  <dd className="tnum text-4xl font-bold tracking-tight text-[#1a2e05] dark:text-[#eef7e0] sm:text-5xl">
                     {item.value}
                   </dd>
-                  <dt className="mt-2 text-sm leading-snug text-[#4d5b3a]">{t(item.label)}</dt>
+                  <dt className="mt-2 text-sm leading-snug text-[#4d5b3a] dark:text-[#b9c4b2]">{t(item.label)}</dt>
                 </div>
               </Reveal>
             ))}
@@ -594,19 +594,19 @@ export default function Home() {
       </section>
 
       {/* 9. Closed beta spotlight CTA */}
-      <section id="beta" className="scroll-mt-24" style={{ backgroundColor: "#ffffff", color: "#111827" }}>
+      <section id="beta" className="scroll-mt-24 bg-white text-[#111827] dark:bg-[#0a0f0a] dark:text-[#f4f7f0]">
         <div className={SECTION}>
-          <Reveal><div className="rounded-2xl p-8 sm:p-12" style={{ backgroundColor: "#f7fee7", color: "#111827", border: "1px solid #d9f99d" }}>
+          <Reveal><div className="rounded-2xl border border-[#d9f99d] bg-[#f7fee7] p-8 text-[#111827] dark:border-[#2c3a2c] dark:bg-[#16220f] dark:text-[#f4f7f0] sm:p-12">
             <div className="grid gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
               <div>
                 <span className="inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.14em]" style={{ backgroundColor: "#a3e635", color: "#0a0a0a" }}>
                   <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "#0a0a0a" }} aria-hidden />
                   {t("nav.beta")}
                 </span>
-                <h2 className="mt-5 text-3xl font-semibold tracking-tight sm:text-4xl" style={{ color: "#111827" }}>
+                <h2 className="mt-5 text-3xl font-semibold tracking-tight text-[#111827] dark:text-[#f4f7f0] sm:text-4xl">
                   {t("beta.title")}
                 </h2>
-                <p className="mt-3 max-w-xl text-base leading-relaxed" style={{ color: "#4b5563" }}>
+                <p className="mt-3 max-w-xl text-base leading-relaxed text-[#4b5563] dark:text-[#b9c4b2]">
                   {t("beta.body")}
                 </p>
                 <div className="mt-8 flex flex-wrap items-center gap-4">
@@ -620,8 +620,7 @@ export default function Home() {
                 {(["beta.point1", "beta.point2", "beta.point3"] as TKey[]).map((key) => (
                   <li
                     key={key}
-                    className="flex items-center gap-3 rounded-xl px-5 py-4 text-[15px] font-medium"
-                    style={{ backgroundColor: "#ffffff", color: "#111827", border: "1px solid #d9f99d" }}
+                    className="flex items-center gap-3 rounded-xl border border-[#d9f99d] bg-white px-5 py-4 text-[15px] font-medium text-[#111827] dark:border-[#2c3a2c] dark:bg-[#1d281d] dark:text-[#f4f7f0]"
                   >
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-sm font-bold" style={{ backgroundColor: "#a3e635", color: "#0a0a0a" }} aria-hidden>✓</span>
                     <span>{t(key)}</span>
