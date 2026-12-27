@@ -4,9 +4,11 @@
 
 Testify checks how websites handle unexpected user behavior in a real Chromium browser. When it finds a possible bug, it replays the steps in two fresh browser contexts. Only issues that reproduce both times earn the **Verified 2/2** label.
 
-[Watch the English video (60 seconds, 1080p)](https://github.com/mariamhisham24/testify/raw/refs/heads/main/docs/media/testify-en.mp4) - [Open Testify (closed beta)](https://trytestify.vercel.app) - [Benchmark results](#measured-results) - [Run locally](#run-locally)
+**[Try Testify](https://trytestify.vercel.app)** (closed beta) | [Benchmark results](#measured-results) | [Run locally](#run-locally)
 
-[![Watch Testify explore unexpected user behavior, including double clicks and network interruptions](docs/media/testify-preview.jpg)](https://github.com/mariamhisham24/testify/raw/refs/heads/main/docs/media/testify-en.mp4)
+### Testify in 60 seconds
+
+https://github.com/user-attachments/assets/5ea21b39-1dc2-4547-9f91-968a879fa119
 
 ## What a scan tells you
 
