@@ -373,7 +373,7 @@ function LangToggle() {
     <button
       type="button"
       onClick={toggleLang}
-      className="rounded-md border border-border bg-surface px-3 py-1.5 text-[13px] font-medium text-fg transition hover:bg-raised"
+      className="rounded-md border border-border bg-surface px-1.5 sm:px-3 py-1.5 text-[13px] font-medium text-fg transition hover:bg-raised"
       aria-label="Switch language / تبديل اللغة"
     >
       {t("lang.toggle")}
@@ -401,7 +401,7 @@ export function Header() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-bg/85 backdrop-blur">
-      <div className="mx-auto flex h-[72px] w-full max-w-6xl items-center gap-1 px-3 sm:gap-3 sm:px-6">
+      <div className={`mx-auto flex w-full max-w-6xl items-center sm:px-6 ${pathname === "/" ? "min-h-[72px] gap-1 px-3 sm:gap-3" : "h-16 gap-3 px-4"}`}>
         <Link href={user ? "/dashboard" : "/"} className="shrink-0" aria-label="Testify">
           <TestifyLogo height={pathname === "/" ? 56 : 42} priority />
         </Link>
@@ -422,7 +422,7 @@ export function Header() {
             );
           })}
         </nav>
-        <div className="ms-auto flex items-center gap-1 sm:gap-3">
+        <div className="ms-auto flex flex-wrap items-center justify-end gap-1 sm:gap-3">
           <ThemeToggle />
           <LangToggle />
           {user ? (

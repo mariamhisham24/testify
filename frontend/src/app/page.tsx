@@ -149,8 +149,8 @@ export default function Home() {
               <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />
               {t("hero.eyebrow")}
             </p>
-            <h1 className="mt-5 text-[clamp(2.2rem,5vw,3.75rem)] font-bold leading-[1.07] tracking-[-0.05em] text-balance text-fg rtl:leading-[1.38]">
-              {t("hero.title")}<br /><span className="bg-[linear-gradient(transparent_76%,var(--accent)_76%)] dark:bg-none dark:text-accent">{t("hero.emphasis")}</span>
+            <h1 className="mt-5 text-[clamp(1.8rem,8.65vw,3.15rem)] lg:text-[clamp(2.7rem,4.42vw,3.15rem)] rtl:lg:text-[clamp(2.5rem,4.15vw,2.92rem)] font-bold leading-[1.07] tracking-[-0.05em] text-balance text-fg rtl:leading-[1.48]">
+              {t("hero.title")}<br /><span className="bg-[linear-gradient(transparent_80%,var(--accent)_80%)] dark:bg-none dark:text-accent">{t("hero.emphasis")}</span>
             </h1>
             <p className="mt-5 max-w-xl text-base leading-relaxed text-muted sm:text-lg">
               {t("hero.sub")}
@@ -163,7 +163,7 @@ export default function Home() {
                 {t("hero.ctaSecondary")}
               </Link>
             </div>
-            <p className="mt-3 text-xs leading-relaxed text-muted">{t("hero.note")}</p>
+            <p className="mt-3 text-[13px] leading-relaxed text-muted">{t("hero.note")}</p>
           </div>
           <figure className="relative self-center rise overflow-hidden rounded-2xl border border-border bg-surface shadow-[0_24px_60px_-24px_rgba(15,23,42,0.25)] dark:shadow-[0_24px_60px_-20px_rgba(0,0,0,0.8)]">
             <div className="flex items-center gap-1.5 border-b border-border bg-raised/60 px-4 py-2.5" aria-hidden>

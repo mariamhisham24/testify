@@ -15,6 +15,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useDeferredValue,
   useEffect,
   useMemo,
   useSyncExternalStore,
@@ -458,10 +459,10 @@ const ar: Record<TKey, string> = {
   "auth.terms.after": ".",
   "proof.title": "نتائج اختبار أداء Testify",
   "proof.note": "نتائج تجريبية على مواقع بأخطاء معروفة وموقع خالٍ منها.",
-  "proof.bugs": "خطأً مقصودًا تم اكتشافه",
-  "proof.verified": "مرّات تأكيد كل مشكلة",
-  "proof.breaking": "مستخدمين متزامنين قبل ارتفاع الأخطاء عند ١٥",
-  "proof.health": "إنذارات خاطئة على الموقع السليم",
+  "proof.bugs": "الأخطاء المقصودة المكتشفة",
+  "proof.verified": "إعادة التحقق لكل مشكلة",
+  "proof.breaking": "مستخدمين متزامنين قبل زيادة الأخطاء عند ١٥",
+  "proof.health": "إنذار خاطئ على الموقع السليم",
   "how.title": "من رابط الموقع إلى الإصلاح",
   "how.step1.title": "أدخل رابط الموقع",
   "how.step1.body": "يفحص الوضع الآمن الصفحات العامة دون إرسال النماذج أو إجراء عمليات شراء.",
@@ -842,12 +843,14 @@ function getLangSnapshot(): Lang {
 }
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const lang = useSyncExternalStore(
+  const storedLang = useSyncExternalStore(
     subscribeLang,
     getLangSnapshot,
     () => "en" as Lang,
   );
 
+  // Let suspended server-rendered sections hydrate in the initial language.
+  const lang = useDeferredValue<Lang>(storedLang, "en");
   useEffect(() => {
     document.documentElement.lang = lang === "ar" ? "ar" : "en";
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
